@@ -1,1 +1,99 @@
-<h1>Hackathon Setup Ready</h1>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SkillSphere — Explore. Learn. Grow.</title>
+  <meta name="description" content="Discover focused technical tracks, filter by discipline, and build a structured study queue for the Winter 2026 cohort.">
+  <meta name="theme-color" content="#0e1116">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 4 2.5 8.5 12 13l9.5-4.5L12 4Z' fill='none' stroke='%23d97736' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#catalog">Skip to catalog</a>
+  <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+
+  <!-- ============ Header ============ -->
+  <header class="site-header glass">
+    <nav class="nav container" aria-label="Primary">
+      <a class="brand" href="#top" aria-label="SkillSphere home">
+        <span class="brand-mark" data-icon="cap" aria-hidden="true"></span>
+        <span class="brand-name">SkillSphere</span>
+      </a>
+
+      <ul class="nav-links">
+        <li><a href="#catalog">Explore Catalog</a></li>
+        <li><a href="#categories">Skill Categories</a></li>
+        <li><a href="#my-learning">My Learning <span class="count-badge"><span data-count>0</span><span class="sr-only"> in queue</span></span></a></li>
+        <li><a href="#compare">Before &amp; After</a></li>
+      </ul>
+
+      <div class="nav-actions">
+        <button type="button" class="btn btn-outline btn-search" data-action="open-search">
+          <span data-icon="search" aria-hidden="true"></span>
+          <span>Search</span>
+          <kbd>/</kbd>
+        </button>
+        <button type="button" class="btn btn-primary btn-goal" data-action="open-goal">
+          <span data-icon="plus" aria-hidden="true"></span>
+          Add Custom Goal
+        </button>
+        <button type="button" class="icon-btn menu-btn" id="menu-btn" aria-expanded="false" aria-controls="drawer" data-action="open-drawer">
+          <span data-icon="menu" aria-hidden="true"></span>
+          <span class="sr-only">Open menu</span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- Mobile drawer (outside the header so backdrop-filter can't trap position:fixed) -->
+  <div class="drawer-root" id="drawer-root" inert>
+    <div class="drawer-backdrop" data-action="close-drawer"></div>
+    <aside class="drawer" id="drawer" aria-label="Mobile navigation">
+      <div class="drawer-head">
+        <span>Menu</span>
+        <button type="button" class="icon-btn" id="drawer-close" data-action="close-drawer">
+          <span data-icon="x" aria-hidden="true"></span>
+          <span class="sr-only">Close menu</span>
+        </button>
+      </div>
+      <ul class="drawer-links">
+        <li><a href="#catalog" data-action="close-drawer">Explore Catalog</a></li>
+        <li><a href="#categories" data-action="close-drawer">Skill Categories</a></li>
+        <li><a href="#my-learning" data-action="close-drawer">My Learning <span class="count-badge"><span data-count>0</span><span class="sr-only"> in queue</span></span></a></li>
+        <li><a href="#compare" data-action="close-drawer">Before &amp; After</a></li>
+      </ul>
+      <div class="drawer-foot">
+        <button type="button" class="btn btn-outline btn-block" data-action="open-search">
+          <span data-icon="search" aria-hidden="true"></span>
+          Search tracks
+        </button>
+        <button type="button" class="btn btn-primary btn-block" data-action="open-goal">
+          <span data-icon="plus" aria-hidden="true"></span>
+          Add Custom Goal
+        </button>
+      </div>
+    </aside>
+  </div>
+
+  <main id="main">
+    <!-- ============ Hero ============ -->
+    <section class="hero-wrap" id="top" aria-labelledby="hero-title">
+      <div class="hero-beam" aria-hidden="true"></div>
+      <div class="hero container">
+        <div class="hero-copy">
+          <p class="eyebrow">Winter 2026 Cohort Directory</p>
+          <h1 id="hero-title" class="headline">
+            Build verifiable <em>craft</em> across <em>focused</em> technical disciplines.
+          </h1>
+          <p class="lede">
+            Every track is taught by a working practitioner and capped at a small cohort. Filter by domain, read the
+            syllabus before you commit, and stack the tracks you pick into a study queue you can actually finish.
+          </p>
+
+          <form class="search-block" id
