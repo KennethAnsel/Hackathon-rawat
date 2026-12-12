@@ -895,7 +895,7 @@ const SEED = [
 /* ---------- Data model ---------- */
 const DEG=SEED.map(d=>({...d,sectors:d.sectors.map(s=>({...s,courses:s.courses.map(c=>({
   id:c.id,title:c.title,degrees:c.degrees,hours:c.hours,left:c.seats[0],total:c.seats[1],start:c.start,summary:c.summary,
-  prereq:c.prerequisites,weeks:c.weeks.map(([t,d])=>({t,d})),category:s.name,m:s.mentor}))}))}));
+  prereq:c.prerequisites,weeks:c.weeks.map(([t,d])=>({t,d})),category:s.name,sec:s.id,deg:d.id,m:s.mentor}))}))}));
 const COURSES=DEG.flatMap(d=>d.sectors.flatMap(s=>s.courses));
 const KEY='kenneth:v4',MAXH=30;
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
@@ -927,17 +927,17 @@ const active=()=>S.records.filter(r=>r.status!=='waitlist');
 const committed=()=>active().reduce((s,r)=>s+byId(r.courseId).hours,0);
 const sm=(el)=>el&&el.scrollIntoView({behavior:smooth(),block:'start'});
 let locks=0;
-const lock=()=>{if(!locks++)document.documentElement.classList.add('locked')};
-const unlock=()=>{if(locks>0&&!--locks)document.documentElement.classList.remove('locked')};
+const lock=()=>{if(!locks++){document.documentElement.classList.add('locked');document.body.style.overflow='hidden'}};
+const unlock=()=>{if(locks>0&&!--locks){document.documentElement.classList.remove('locked');document.body.style.overflow=''}};
 const show=d=>{if(!d.open){lock();d.showModal()}};
 
 /* ---------- Toasts + clipboard ---------- */
-function toast(msg,type='ok',ms=3800){
+function toast(msg,type='ok',ms=3800,act){
   const box=$('#toasts'),el=document.createElement('div');
   el.className='toast'+(type==='ok'?'':' '+type);
-  el.innerHTML=`${ic(type==='ok'?'check':'alert')}<p>${esc(msg)}</p><button type="button" aria-label="Dismiss notification">${ic('x')}</button>`;
+  el.innerHTML=`${ic(type==='ok'?'check':'alert')}<p>${esc(msg)}</p>${act?`<button type="button" class="tact">${esc(act.label)}</button>`:''}<button type="button" aria-label="Dismiss notification">${ic('x')}</button>`;
   const kill=()=>{el.classList.add('out');setTimeout(()=>el.remove(),250)};
-  $('button',el).onclick=kill;box.append(el);
+  $('[aria-label^=Dismiss]',el).onclick=kill;const ab=$('.tact',el);if(ab)ab.onclick=()=>{act.fn();kill()};box.append(el);
   while(box.children.length>4)box.firstChild.remove();
   setTimeout(kill,ms);
 }
@@ -1136,6 +1136,7 @@ function schedule(r){
   if(r.status!=='processing'||running.has(r.ref))return;running.add(r.ref);
   const tickOnce=()=>setTimeout(()=>{
     const y=get(r.ref);if(!y||y.status!=='processing'){running.delete(r.ref);return}
+    if(y.stage===1&&/000$/.test(y.sid)){y.status='action';y.note=`Student ID ${y.sid} could not be matched to your college directory. Re-enter it to continue.`;y.updated=Date.now();running.delete(r.ref);toast(`${y.ref}: ID check failed. Open My Learning to fix it.`,'err',5000);save();renderAll();return}
     y.stage++;y.updated=Date.now();
     if(y.stage>=3){y.stage=3;y.status='confirmed';running.delete(r.ref);toast(`${y.ref} verified. Your seat in ${y.courseId} is confirmed.`)}
     else toast(`${y.ref}: student ID verified. Locking your seat…`,'info');
@@ -1174,14 +1175,50 @@ function renderRecords(){
 }
 function renderAll(){
   $$('[data-count]').forEach(e=>e.textContent=active().length);
-  renderPlanner();renderRecords();renderEx2();
+  renderPlanner();renderRecords();renderEx2();renderFinder();
 }
 function renderEx2(){keepFocus(()=>{const q=$('#sq');const pos=q&&document.activeElement===q?q.selectionStart:null;renderEx();if(pos!==null){const n=$('#sq');if(n){n.focus();n.setSelectionRange(pos,pos)}}})}
+
+/* ---------- Interest finder (all tracks) ---------- */
+const INT=[['Land a developer job',['bca-fullstack','btech-dsa','mca-backend','bca-cloud','mca-cloud']],
+  ['Work with data and AI',['bca-data','btech-ai','mca-ml','ba-behavioral']],
+  ['Finance and accounts',['bcom-modeling','bcom-gst','bcom-equity','bba-ops']],
+  ['Research and policy',['ba-policy','ba-behavioral','ba-editorial']],
+  ['Marketing and content',['bba-marketing','ba-editorial','bba-product']]];
+const G={q:'',i:-1};
+function renderFinder(){
+  const box=$('#gres'),on=G.q.trim()||G.i>=0;
+  keepFocus(()=>{
+    $('#interests').innerHTML=INT.map(([l],i)=>`<button type="button" id="int-${i}" data-act="int" data-i="${i}" aria-pressed="${G.i===i}">${l}</button>`).join('');
+    if(!on){box.innerHTML='';return}
+    const q=G.q.trim().toLowerCase(),set=G.i>=0?INT[G.i][1]:null;
+    const list=COURSES.filter(c=>(!set||set.includes(c.sec))&&(!q||[c.title,c.id,c.m.name,c.summary,c.category,...c.degrees].some(f=>f.toLowerCase().includes(q))));
+    box.innerHTML=`<div class="row between wrap-r gap" style="margin-bottom:16px"><span class="muted small" aria-live="polite">Showing ${list.length} of ${COURSES.length} tracks across all degrees</span><button type="button" class="link" data-act="gclear" id="gclear">Clear search and filters</button></div>`+
+      (list.length?`<div class="tracks">${list.map(courseHTML).join('')}</div>`:`<div class="empty"><p>No track matches that.</p><p class="muted small">Try a broader keyword, or pick a different interest.</p><button type="button" class="link" data-act="gclear">Clear search and filters</button></div>`);
+  });
+}
+
+/* ---------- Before / After personas (follow the chosen degree) ---------- */
+const PERS={
+ 'B.Com':['Ananya S., Jaipur',['Ledger entries from a practical file','Tally basics, MS Office','No model or dashboard to show','Rejected at the aptitude round'],0,['Three-statement model for a listed FMCG company','Excel modelling, SQL reports','Live dashboard link, 4 reviewed submissions','Mentor note: "Assumptions clearly sourced"'],3],
+ 'BCA':['Rohit M., Jodhpur',['Static portfolio page copied from a tutorial','HTML, CSS, basic Java','2 repositories, nothing deployed','Rejected at the first technical round'],0,['Canteen ordering app with login and roles','React, Node.js, MongoDB','Live URL and 14 reviewed commits','Mentor note: "Clean API structure"'],3],
+ 'B.Tech':['Sana K., Pune',['40 practice problems solved, never timed','C++ syntax, no patterns','No contest rating','Timed out in the coding round'],0,['12 problems solved under contest time','Sliding window, graphs, DP','Contest rating 1480, mock round cleared','Mentor note: "Edge cases handled early"'],2],
+ 'MCA':['Vikram P., Nagpur',['CRUD app with no tests','Spring basics, local MySQL','No deployment or load test','Could not answer a scaling question'],0,['Order service with a queue and retries','Docker, Redis, PostgreSQL','Load test report at 800 requests per second','Mentor note: "Failure cases documented"'],3],
+ 'BBA':['Meera D., Indore',['Case study slides from class','PowerPoint, basic Excel','No metrics or user data','Rejected at the group discussion'],0,['Growth plan for a local D2C brand','Funnel sheets, A/B test plan','Plan reviewed by a working marketer','Mentor note: "Numbers back each claim"'],2],
+ 'BA':['Farhan A., Lucknow',['Two essays with no data behind them','Word, basic web search','No survey or dataset','Not shortlisted for a research internship'],0,['Survey of 120 students on bus pass costs','R, questionnaire design, charts','Cleaned dataset and a 4-page brief','Mentor note: "Sampling explained clearly"'],2]};
+const PL=['Projects','Tools','Evidence','Feedback'];
+function setPersona(d){
+  const p=PERS[d];if(!p)return;
+  const li=a=>a.map((t,i)=>`<li><b>${PL[i]}</b> ${esc(t)}</li>`).join('');
+  $('#ba-who').textContent=`${p[0]} \u00b7 ${d}`;
+  $('#ba-b').innerHTML=li(p[1]);$('#ba-a').innerHTML=li(p[3]);
+  $('#ba-bn').textContent=p[2];$('#ba-an').textContent=p[4];
+}
 
 /* ---------- Events ---------- */
 const recSearch=$('#rec-q');
 recSearch.addEventListener('input',()=>{RQ=recSearch.value;renderRecords()});
-document.addEventListener('input',e=>{if(e.target.id==='sq'){X.q=e.target.value;renderRes()}});
+document.addEventListener('input',e=>{if(e.target.id==='sq'){X.q=e.target.value;renderRes()}else if(e.target.id==='gq'){G.q=e.target.value;renderFinder()}});
 document.addEventListener('change',e=>{
   const t=e.target;if(!t.dataset||!t.dataset.mod)return;
   const r=get(t.dataset.mod);if(!r)return;
@@ -1194,11 +1231,13 @@ document.addEventListener('click',async e=>{
   switch(a){
     case'step':stepHours(Number(el.dataset.d));break;
     case'ba':tween(el.dataset.v==='before'?100:0);break;
-    case'deg':X.deg=id;X.sec=null;X.q='';X.st='';renderEx();{const h=$('#h-sec');if(h){h.focus({preventScroll:true});sm(h)}}break;
+    case'deg':setPersona(id);X.deg=id;X.sec=null;X.q='';X.st='';renderEx();{const h=$('#h-sec');if(h){h.focus({preventScroll:true});sm(h)}}break;
     case'sec':X.sec=id;X.q='';X.st='';renderEx();{const h=$('#h-trk');if(h){h.focus({preventScroll:true});sm(h)}}break;
     case'deg-clear':X.deg=X.sec=null;X.q=X.st='';renderEx();break;
     case'sec-clear':X.sec=null;X.q=X.st='';renderEx();break;
     case'st':X.st=el.dataset.v;renderRes();break;
+    case'int':G.i=G.i===Number(el.dataset.i)?-1:Number(el.dataset.i);renderFinder();break;
+    case'gclear':G.q='';G.i=-1;$('#gq').value='';renderFinder();break;
     case'clear':X.q='';X.st='';{const q=$('#sq');if(q)q.value=''}renderRes();break;
     case'inspect':openSyllabus(id);break;
     case'enroll':{const c=byId(id);$('#syl').open&&$('#syl').close();openForm(left(c)<=0?'waitlist':'enroll',c);break}
@@ -1207,12 +1246,12 @@ document.addEventListener('click',async e=>{
     case'copy':{const ok=await copy(ref);toast(ok?`Copied ${ref} to clipboard.`:'Copy failed. Select the ID and copy it manually.',ok?'ok':'err');break}
     case'tab':TAB=el.dataset.v;renderRecords();break;
     case'rec-clear':TAB='all';RQ='';recSearch.value='';renderRecords();break;
-    case'drop':{const r=get(ref);if(!r)break;S.records=S.records.filter(x=>x.ref!==ref);save();renderAll();
-      toast(r.status==='waitlist'?`Left the ${r.courseId} waitlist.`:`Dropped ${r.courseId}. Your seat was released.`,'info');break}
+    case'drop':{const r=get(ref);if(!r)break;const ix=S.records.indexOf(r);S.records.splice(ix,1);save();renderAll();
+      toast(r.status==='waitlist'?`Left the ${r.courseId} waitlist.`:`Dropped ${r.courseId}. Your seat was released.`,'info',6500,{label:'Undo',fn:()=>{if(recOf(r.courseId))return;S.records.splice(Math.min(ix,S.records.length),0,r);save();renderAll();schedule(r);toast(`Restored ${r.ref}.`)}});break}
     case'menu-close':menu(false);break;
     case'reset-ask':show($('#rst'));break;
     case'reset-do':running.clear();S=seedState();save();TAB='all';RQ='';recSearch.value='';X.deg=X.sec=null;X.q=X.st='';
-      pin.value=S.budget;showHoursErr('');$('#rst').close();renderAll();S.records.forEach(schedule);toast('Demo data restored. 4 sample records loaded.','info');break;
+      pin.value=S.budget;showHoursErr('');G.q='';G.i=-1;$('#gq').value='';setPersona('B.Com');$('#rst').close();renderAll();S.records.forEach(schedule);toast('Demo data restored. 4 sample records loaded.','info');break;
   }
 });
 $$('dialog').forEach(d=>{d.addEventListener('close',unlock);d.addEventListener('click',e=>{if(e.target===d)d.close()})});
@@ -1220,5 +1259,6 @@ $$('dialog').forEach(d=>{d.addEventListener('close',unlock);d.addEventListener('
 /* ---------- Init ---------- */
 pin.value=S.budget;showHoursErr('');
 renderAll();
+setPersona('B.Com');
 S.records.forEach(schedule);
 })();

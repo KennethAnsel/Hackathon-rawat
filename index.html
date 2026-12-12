@@ -6,6 +6,7 @@
 <title>Kenneth — Practical skill cohorts for Indian students</title>
 <meta name="description" content="Mentor-led skill tracks for B.Tech, BCA, MCA, BBA, B.Com and BA students. Explore. Learn. Grow.">
 <meta name="theme-color" content="#0d1110">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d1110'/%3E%3Ctext x='16' y='24' font-size='22' font-family='Georgia,serif' text-anchor='middle' fill='%23d96b27'%3EK%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -39,7 +40,7 @@
       <div class="nav-links">
         <a href="#proof">Before / After</a>
         <a href="#streams">Degree Streams</a>
-        <a href="#my-learning" class="btn btn-ghost">My Learning <span class="count" data-count>0</span></a>
+        <a href="#my-learning" class="btn btn-ghost">My Learning (<span data-count>0</span>)</a>
       </div>
       <button class="icon-btn" id="theme" type="button" aria-label="Toggle light and dark theme"><svg class="ic"><use href="#i-sun"/></svg></button>
       <button class="icon-btn menu-btn" id="menu-open" type="button" aria-expanded="false" aria-controls="drawer" aria-label="Open menu"><svg class="ic"><use href="#i-menu"/></svg></button>
@@ -55,7 +56,7 @@
     <ul class="drawer-links">
       <li><a href="#proof" data-act="menu-close">Before / After</a></li>
       <li><a href="#streams" data-act="menu-close">Degree Streams</a></li>
-      <li><a href="#my-learning" data-act="menu-close">My Learning <span class="count" data-count>0</span></a></li>
+      <li><a href="#my-learning" data-act="menu-close">My Learning (<span data-count>0</span>)</a></li>
     </ul>
     <p class="muted small mt-auto">Explore. Learn. Grow. Batches begin in January.</p>
   </div>
@@ -107,30 +108,30 @@
         <button type="button" data-act="ba" data-v="before" aria-pressed="false">Before</button>
         <button type="button" data-act="ba" data-v="after" aria-pressed="false">After</button>
       </div>
-      <span class="muted small">Ananya S., B.Com &middot; Jaipur</span>
+      <span class="muted small" id="ba-who">Ananya S. &middot; B.Com</span>
     </div>
     <div class="ba" id="ba" style="--p:50%">
       <article class="pane before" aria-label="Before the track">
         <span class="tag">Before</span>
         <h3 class="serif">Resume, week 0</h3>
-        <ul>
+        <ul id="ba-b">
           <li><b>Projects</b> College assignment: Library Management (C)</li>
           <li><b>Tools</b> MS Office, Tally basics</li>
           <li><b>Evidence</b> 2 repositories, no deployed work</li>
           <li><b>Feedback</b> Rejected at the aptitude round, no reason given</li>
         </ul>
-        <p class="stat"><span class="serif">0</span> interview calls</p>
+        <p class="stat"><span class="serif" id="ba-bn">0</span> interview calls</p>
       </article>
       <article class="pane after" aria-label="After the track">
         <span class="tag hot">After</span>
         <h3 class="serif">Portfolio, week 4</h3>
-        <ul>
+        <ul id="ba-a">
           <li><b>Projects</b> Three-statement model for a listed FMCG company</li>
           <li><b>Tools</b> Excel modelling, SQL reports, mentor-reviewed</li>
           <li><b>Evidence</b> Live dashboard link, 4 reviewed submissions</li>
           <li><b>Feedback</b> Mentor note: "Assumptions clearly sourced"</li>
         </ul>
-        <p class="stat"><span class="serif">3</span> interview calls</p>
+        <p class="stat"><span class="serif" id="ba-an">3</span> interview calls</p>
       </article>
       <div class="handle" aria-hidden="true"><span><svg class="ic"><use href="#i-lr"/></svg></span></div>
       <input id="ba-range" class="ba-range" type="range" min="0" max="100" value="50" aria-label="Reveal before and after comparison">
@@ -140,6 +141,14 @@
   <section id="streams" class="wrap sec" data-beam aria-labelledby="streams-h">
     <h2 id="streams-h" class="serif h-lg">Degree <em>streams</em></h2>
     <p class="muted small maxw">Choose your degree, then a sector, to see the tracks built for it. Seat counts update as you enroll.</p>
+    <div class="finder">
+      <p class="step"><b>Quick find</b> &middot; Browse all 36 tracks by interest</p>
+      <div class="toolbar" style="margin:0 0 12px">
+        <div class="seg wide" id="interests" role="group" aria-label="Browse by interest"></div>
+        <div class="search"><label for="gq" class="sr">Search all tracks</label><svg class="ic"><use href="#i-search"/></svg><input id="gq" class="input" type="search" placeholder="Search all tracks, e.g. SQL" autocomplete="off"></div>
+      </div>
+      <div id="gres"></div>
+    </div>
     <div id="ex"></div>
   </section>
 

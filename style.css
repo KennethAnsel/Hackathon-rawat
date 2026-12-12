@@ -184,3 +184,6 @@ dialog[open]{animation:pop .25s var(--ease)}@keyframes pop{from{transform:transl
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}[data-beam]::before{display:none}}
 @media(hover:none){[data-beam]::before{opacity:.6}}
 .ab{align-items:flex-end}
+
+.finder{margin-top:28px;padding-bottom:28px;border-bottom:1px solid var(--line)}.finder .step{margin-bottom:12px}#gres:not(:empty){margin-top:16px}
+.toast .tact{color:var(--ink);font-size:13px;font-weight:600;padding:2px 8px;border:1px solid var(--line2);border-radius:6px}.toast .tact:hover{background:var(--sec);color:var(--ink)}
