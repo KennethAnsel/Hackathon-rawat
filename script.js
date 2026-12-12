@@ -1,1368 +1,1224 @@
-/* ==========================================================================
-   SkillSphere — script.js
-   Vanilla JS, no dependencies. State lives in localStorage ("skillsphere:v1").
-   ========================================================================== */
 (() => {
-  'use strict';
-
-  /* ------------------------------------------------------------------------
-     Data
-     ------------------------------------------------------------------------ */
-  const STORAGE_KEY = 'skillsphere:v1';
-  const ALL = 'All Tracks';
-  const CATEGORIES = ['Systems & Code', 'Product Design', 'Data & Logic', 'Technical Writing'];
-  const FILLING_FAST_AT = 6;
-  const HOLD_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
-  const COURSES = [
-    {
-      id: 'CRS-104',
-      title: 'Distributed Systems & Consensus Patterns',
-      category: 'Systems & Code',
-      instructor: 'Aravind Krishnan',
-      updated: 'Dec 08, 2026',
-      hours: 18.5,
-      seatsLeft: 14,
-      seatsTotal: 40,
-      summary:
-        'Reason about failure, ordering, and agreement in real clusters. You will implement a toy Raft log and break it on purpose.',
-      modules: [
-        { title: 'Clocks, ordering & failure models', detail: 'Lamport clocks, vector clocks, partial synchrony.', hours: 5.5 },
-        { title: 'Raft from the log up', detail: 'Leader election, log replication, safety proofs in practice.', hours: 7 },
-        { title: 'Operating consensus in production', detail: 'Membership changes, snapshots, and Jepsen-style testing.', hours: 6 },
-      ],
-    },
-    {
-      id: 'CRS-209',
-      title: 'Design Systems & Accessible Token Architecture',
-      category: 'Product Design',
-      instructor: 'Meera Deshmukh',
-      updated: 'Dec 10, 2026',
-      hours: 12.0,
-      seatsLeft: 6,
-      seatsTotal: 30,
-      summary:
-        'Structure tokens so themes, density, and contrast requirements survive contact with a real product team.',
-      modules: [
-        { title: 'Primitive, semantic & component tokens', detail: 'Naming, aliasing, and avoiding token sprawl.', hours: 4 },
-        { title: 'Contrast-safe color ramps', detail: 'APCA vs WCAG 2.x, building ramps that pass AA by default.', hours: 4.5 },
-        { title: 'Shipping tokens across platforms', detail: 'Style Dictionary pipelines, versioning, and deprecation.', hours: 3.5 },
-      ],
-    },
-    {
-      id: 'CRS-312',
-      title: 'Applied SQL Optimization & Query Execution Plans',
-      category: 'Data & Logic',
-      instructor: 'Siddharth Nair',
-      updated: 'Dec 04, 2026',
-      hours: 14.0,
-      seatsLeft: 22,
-      seatsTotal: 50,
-      summary:
-        'Read EXPLAIN ANALYZE output fluently and fix slow queries with indexes, rewrites, and statistics — not guesswork.',
-      modules: [
-        { title: 'Reading execution plans', detail: 'Scans, joins, cost estimates and where they lie.', hours: 4.5 },
-        { title: 'Index design that pays off', detail: 'Composite, partial, and covering indexes on Postgres.', hours: 5 },
-        { title: 'Rewrites & planner statistics', detail: 'CTEs, lateral joins, ANALYZE and extended stats.', hours: 4.5 },
-      ],
-    },
-    {
-      id: 'CRS-418',
-      title: 'RFCs, Architecture Docs & Technical Clarity',
-      category: 'Technical Writing',
-      instructor: 'Kavita Subramanian',
-      updated: 'Dec 11, 2026',
-      hours: 8.5,
-      seatsLeft: 9,
-      seatsTotal: 25,
-      summary:
-        'Write design documents that get decisions made. Includes three peer-reviewed RFC drafts with line-level feedback.',
-      modules: [
-        { title: 'Framing the decision', detail: 'Context, constraints, and the one question your doc answers.', hours: 2.5 },
-        { title: 'Alternatives & trade-off tables', detail: 'Presenting options honestly without burying the lede.', hours: 3 },
-        { title: 'Review cycles that converge', detail: 'Running async review and closing open questions.', hours: 3 },
-      ],
-    },
-  ];
-  const COURSE_MAP = new Map(COURSES.map((course) => [course.id, course]));
-  const TOTAL_HOURS = COURSES.reduce((sum, course) => sum + course.hours, 0);
-
-  /* ------------------------------------------------------------------------
-     Small helpers
-     ------------------------------------------------------------------------ */
-  const $ = (selector, root = document) => root.querySelector(selector);
-  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
-
-  const escapeHtml = (value) =>
-    String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-
-  const cssEscape = (value) =>
-    window.CSS && typeof window.CSS.escape === 'function'
-      ? window.CSS.escape(value)
-      : String(value).replace(/[^a-zA-Z0-9_-]/g, '\\$&');
-
-  const slug = (value) => String(value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const fmtHours = (hours) => (Math.round(hours * 10) / 10).toFixed(1);
-  const fmtGoalHours = (hours) => String(Math.round(hours * 10) / 10);
-
-  const dateTimeFormat = new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: '2-digit',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-  const fmtDateTime = (iso) => {
-    const date = new Date(iso);
-    return Number.isNaN(date.getTime()) ? '' : dateTimeFormat.format(date);
-  };
-
-  function makeHoldRef() {
-    let out = 'HLD-';
-    for (let i = 0; i < 6; i += 1) out += HOLD_CHARS[Math.floor(Math.random() * HOLD_CHARS.length)];
-    return out;
-  }
-
-  function makeId(prefix) {
-    if (window.crypto && typeof window.crypto.randomUUID === 'function') return `${prefix}-${window.crypto.randomUUID()}`;
-    return `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-  }
-
-  /* Inline icons (Lucide-style paths) */
-  const ICONS = {
-    cap: '<path d="M12 4 2.5 8.5 12 13l9.5-4.5L12 4Z" stroke-linejoin="round"/><path d="M6.5 10.5v4.25c0 1.5 2.5 3 5.5 3s5.5-1.5 5.5-3V10.5"/><path d="M21.5 8.5v5" stroke="var(--primary)"/>',
-    search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
-    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
-    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
-    menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
-    check: '<path d="M20 6 9 17l-5-5"/>',
-    clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
-    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
-    copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
-    book: '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
-    alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
-    checkCircle: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
-    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
-    reset: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
-    arrows: '<path d="m9 18-6-6 6-6"/><path d="m15 6 6 6-6 6"/>',
-  };
-  const icon = (name) =>
-    `<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[name] || ''}</svg>`;
-
-  /* ------------------------------------------------------------------------
-     State + localStorage
-     ------------------------------------------------------------------------ */
-  let storage = null;
-  try {
-    storage = window.localStorage;
-    storage.setItem('__skillsphere_probe__', '1');
-    storage.removeItem('__skillsphere_probe__');
-  } catch (error) {
-    storage = null;
-  }
-
-  /** Four realistic starter records: 2 enrollments (one still verifying) + 2 custom goals. */
-  function createSeed() {
-    const now = Date.now();
-    const HOUR = 3600000;
-    const MIN = 60000;
-    const iso = (ms) => new Date(ms).toISOString();
-    return {
-      version: 1,
-      enrollments: {
-        'CRS-104': {
-          status: 'confirmed',
-          holdRef: 'HLD-4K7QX2',
-          enrolledAt: iso(now - 3 * 24 * HOUR - 4 * HOUR),
-          verifiedAt: iso(now - 3 * 24 * HOUR - 4 * HOUR + 2 * MIN),
-          modulesDone: [true, false, false],
+'use strict';
+/* ---------- Seed catalogue: 6 degrees, 36 tracks ---------- */
+const SEED = [
+  {
+    id: 'BCA',
+    fullName: 'Bachelor of Computer Applications',
+    blurb: 'Application development, databases and the cloud basics that service companies hire for.',
+    sectors: [
+      {
+        id: 'bca-fullstack',
+        name: 'Full-Stack & Web Apps',
+        blurb: 'Build and deploy web apps with a real backend, auth and a database.',
+        outcomes: ['Deployed portfolio app', 'REST API with auth', 'Git workflow'],
+        mentor: {
+          name: 'Karthik Raman',
+          role: 'Senior Full-Stack Engineer',
+          city: 'Chennai',
+          background: 'Builds booking flows for a travel platform used across South India. Has mentored over a hundred BCA interns into first jobs.',
+          record: { cohortsLed: 10, alumni: 268, completionRate: 87, rating: 4.7, since: 2022 },
         },
-        'CRS-418': {
-          status: 'verifying',
-          holdRef: 'HLD-9TM3RB',
-          enrolledAt: iso(now - 25 * 1000),
-          verifiedAt: null,
-          modulesDone: [false, false, false],
-        },
+        courses: [
+          {
+            id: 'KEN-111',
+            title: 'JavaScript, React & Responsive Interfaces',
+            degrees: ['BCA', 'B.Tech', 'MCA'],
+            hours: 5,
+            seats: [9, 30],
+            start: 'Jan 12, 2027',
+            summary: 'Go from plain JavaScript to a React app that works on a ₹8,000 phone as well as a laptop.',
+            prerequisites: ['HTML and CSS basics', 'Any programming language', 'A laptop with Node.js'],
+            weeks: [
+              ['Modern JavaScript', 'Functions, arrays, async and fetch.'],
+              ['React fundamentals', 'Components, state and props.'],
+              ['Responsive layouts', 'Flexbox, grid and mobile-first CSS.'],
+              ['Ship it', 'Deploy and get a code review.'],
+            ],
+          },
+          {
+            id: 'KEN-112',
+            title: 'Node.js APIs with Express & MongoDB',
+            degrees: ['BCA', 'MCA'],
+            hours: 4.5,
+            seats: [2, 25],
+            start: 'Jan 19, 2027',
+            summary: 'Design a REST API for a college canteen ordering app, with login, roles and validation.',
+            prerequisites: ['JavaScript basics', 'JSON and HTTP concepts', 'MongoDB Atlas free account'],
+            weeks: [
+              ['Express routing', 'Requests, responses and middleware.'],
+              ['Data modelling', 'Schemas, relations and indexes in MongoDB.'],
+              ['Auth & roles', 'Sessions, hashing and access rules.'],
+              ['Testing & deploy', 'API tests and a live endpoint.'],
+            ],
+          },
+        ],
       },
-      goals: [
-        {
-          id: 'goal-seed-rust',
-          title: 'Rust ownership & lifetimes',
-          category: 'Systems & Code',
-          hours: 10,
-          done: false,
-          createdAt: iso(now - 2 * 24 * HOUR - 90 * MIN),
+      {
+        id: 'bca-data',
+        name: 'Data & SQL Analytics',
+        blurb: 'Query, clean and present data the way analyst roles expect.',
+        outcomes: ['SQL interview readiness', 'Dashboard project', 'Excel to SQL fluency'],
+        mentor: {
+          name: 'Sneha Iyer',
+          role: 'Analytics Lead',
+          city: 'Pune',
+          background: 'Runs reporting for a quick-commerce company. Writes the SQL screening tests her team uses for freshers.',
+          record: { cohortsLed: 8, alumni: 214, completionRate: 90, rating: 4.8, since: 2022 },
         },
-        {
-          id: 'goal-seed-vacuum',
-          title: 'Postgres VACUUM & table bloat',
-          category: 'Data & Logic',
-          hours: 6,
-          done: true,
-          createdAt: iso(now - 6 * 24 * HOUR),
+        courses: [
+          {
+            id: 'KEN-121',
+            title: 'SQL for Analysts: Joins, Windows & Reporting',
+            degrees: ['BCA', 'B.Com', 'BBA'],
+            hours: 4,
+            seats: [12, 30],
+            start: 'Jan 12, 2027',
+            summary: 'Answer real business questions over a retail dataset, from basic SELECTs to window functions.',
+            prerequisites: ['Comfort with Excel', 'No prior SQL needed', 'Browser access to a free Postgres sandbox'],
+            weeks: [
+              ['Querying basics', 'SELECT, WHERE, GROUP BY.'],
+              ['Joins', 'Combining tables without duplicating rows.'],
+              ['Window functions', 'Rankings, running totals and cohorts.'],
+              ['Reporting', 'Turn queries into a weekly business report.'],
+            ],
+          },
+          {
+            id: 'KEN-122',
+            title: 'Power BI Dashboards for Business Teams',
+            degrees: ['BCA', 'BBA', 'B.Com'],
+            hours: 3.5,
+            seats: [0, 20],
+            start: 'Feb 02, 2027',
+            summary: 'Model data and build a sales dashboard a regional manager would actually open every Monday.',
+            prerequisites: ['Basic SQL or Excel', 'Windows laptop for Power BI Desktop', 'A sample dataset (provided)'],
+            weeks: [
+              ['Data modelling', 'Star schemas and relationships.'],
+              ['DAX measures', 'Calculations that stay correct under filters.'],
+              ['Visual design', 'Choosing charts people can read.'],
+              ['Stakeholder review', 'Present and revise with feedback.'],
+            ],
+          },
+        ],
+      },
+      {
+        id: 'bca-cloud',
+        name: 'Cloud & DevOps Basics',
+        blurb: 'Linux, containers and deployment pipelines for entry-level cloud roles.',
+        outcomes: ['Linux command fluency', 'Dockerised app', 'CI pipeline'],
+        mentor: {
+          name: 'Arjun Bhatia',
+          role: 'DevOps Engineer',
+          city: 'Gurugram',
+          background: 'Keeps payment services running for a fintech handling festive-season traffic spikes. AWS certified, ex-support engineer.',
+          record: { cohortsLed: 7, alumni: 162, completionRate: 86, rating: 4.6, since: 2023 },
         },
-      ],
-    };
+        courses: [
+          {
+            id: 'KEN-131',
+            title: 'Linux, Git & Docker Foundations',
+            degrees: ['BCA', 'B.Tech', 'MCA'],
+            hours: 4,
+            seats: [14, 30],
+            start: 'Jan 12, 2027',
+            summary: 'Get comfortable in a terminal, version your work properly and package an app in a container.',
+            prerequisites: ['Any programming language', 'Laptop with 8 GB RAM', 'Willingness to use the command line'],
+            weeks: [
+              ['Linux essentials', 'Files, permissions, processes.'],
+              ['Git in teams', 'Branches, pull requests and conflicts.'],
+              ['Docker', 'Images, containers and compose.'],
+              ['Capstone', 'Containerise and document a project.'],
+            ],
+          },
+          {
+            id: 'KEN-132',
+            title: 'CI/CD Pipelines on AWS',
+            degrees: ['BCA', 'MCA'],
+            hours: 5,
+            seats: [3, 25],
+            start: 'Feb 02, 2027',
+            summary: 'Automate tests and deployments so every merge reaches a live server without manual steps.',
+            prerequisites: ['Linux and Git basics', 'Docker basics', 'AWS free-tier account'],
+            weeks: [
+              ['AWS basics', 'EC2, IAM and security groups.'],
+              ['GitHub Actions', 'Build and test on every push.'],
+              ['Deploy stages', 'Staging, production and rollbacks.'],
+              ['Monitoring', 'Logs, alerts and cost checks.'],
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'B.Tech',
+    fullName: 'Bachelor of Technology',
+    blurb: 'Placement-round problem solving, applied ML and core engineering electives.',
+    sectors: [
+      {
+        id: 'btech-dsa',
+        name: 'DSA & Competitive Coding',
+        blurb: 'The patterns on-campus coding rounds test, practised under time pressure.',
+        outcomes: ['Weekly timed contests', 'Mock placement round', 'Clean C++ habits'],
+        mentor: {
+          name: 'Rohan Kulkarni',
+          role: 'SDE-2',
+          city: 'Bengaluru',
+          background: 'Has run campus interview loops for three product companies. Reviews every submission against the patterns placement rounds test.',
+          record: { cohortsLed: 11, alumni: 312, completionRate: 88, rating: 4.8, since: 2022 },
+        },
+        courses: [
+          {
+            id: 'KEN-204',
+            title: 'Data Structures & Algorithmic Problem Solving in C++',
+            degrees: ['B.Tech', 'BCA', 'MCA'],
+            hours: 6,
+            seats: [5, 30],
+            start: 'Jan 12, 2027',
+            summary: 'Arrays to graphs, with a weekly timed contest and line-by-line review of your C++.',
+            prerequisites: ['Basic C or C++ syntax', 'Loops, functions and pointers', 'A laptop with g++ installed'],
+            weeks: [
+              ['Arrays & two pointers', 'Complexity analysis and sliding windows.'],
+              ['Stacks, queues & hashing', 'STL containers and when to use each.'],
+              ['Trees & graphs', 'BFS, DFS, shortest paths.'],
+              ['Dynamic programming', 'Memoisation, tabulation and a mock round.'],
+            ],
+          },
+          {
+            id: 'KEN-205',
+            title: 'Contest Strategy for Codeforces & CodeChef',
+            degrees: ['B.Tech', 'BCA'],
+            hours: 5,
+            seats: [2, 25],
+            start: 'Jan 26, 2027',
+            summary: 'Raise your contest rating with upsolving routines, greedy proofs and number theory you will actually use.',
+            prerequisites: ['Comfort with basic DSA', 'An active Codeforces handle', 'C++ or Java'],
+            weeks: [
+              ['Greedy & sorting', 'When local choices are safe.'],
+              ['Number theory', 'Modular arithmetic, sieves, GCD.'],
+              ['Binary search on answers', 'Turning optimisation into checks.'],
+              ['Live contest', 'Compete, then upsolve together.'],
+            ],
+          },
+        ],
+      },
+      {
+        id: 'btech-ai',
+        name: 'AI, ML & Data Science',
+        blurb: 'Models trained on Indian datasets, evaluated honestly and shipped as demos.',
+        outcomes: ['End-to-end ML project', 'RAG prototype', 'Evaluation report'],
+        mentor: {
+          name: 'Ananya Deshmukh',
+          role: 'Applied AI Lead',
+          city: 'Hyderabad',
+          background: 'Ships retrieval systems for a fintech support team handling queries in six Indian languages. Previously a research intern at IISc.',
+          record: { cohortsLed: 6, alumni: 141, completionRate: 91, rating: 4.9, since: 2023 },
+        },
+        courses: [
+          {
+            id: 'KEN-309',
+            title: 'Applied Machine Learning & RAG Pipelines with Python',
+            degrees: ['B.Tech', 'BCA', 'MCA'],
+            hours: 5.5,
+            seats: [2, 25],
+            start: 'Jan 19, 2027',
+            summary: 'Train classical models, then build a retrieval-augmented assistant over your own college notes.',
+            prerequisites: ['Python basics and pandas', 'Class 12 statistics', 'A free Google Colab account'],
+            weeks: [
+              ['Supervised learning', 'Regression, classification, honest splits.'],
+              ['Embeddings & vector search', 'Chunking and retrieval quality.'],
+              ['RAG pipeline', 'Prompting, citations and refusals.'],
+              ['Evaluation & demo', 'Test sets and a recorded walkthrough.'],
+            ],
+          },
+          {
+            id: 'KEN-310',
+            title: 'Data Science with Python on Indian Public Data',
+            degrees: ['B.Tech', 'BA Economics', 'BCA'],
+            hours: 4.5,
+            seats: [11, 30],
+            start: 'Feb 02, 2027',
+            summary: 'Clean and analyse census, rainfall and crop data, then publish a reproducible notebook.',
+            prerequisites: ['Python basics', 'High-school statistics', 'Jupyter or Colab'],
+            weeks: [
+              ['Pandas wrangling', 'Messy columns, missing values, merges.'],
+              ['Exploratory analysis', 'Questions before charts.'],
+              ['Statistical tests', 'What a p-value does and does not say.'],
+              ['Publish', 'A notebook someone else can rerun.'],
+            ],
+          },
+        ],
+      },
+      {
+        id: 'btech-core',
+        name: 'Core Systems & Embedded',
+        blurb: 'Microcontrollers, operating systems and the electronics behind them.',
+        outcomes: ['Working hardware prototype', 'Firmware in C', 'OS concepts for GATE'],
+        mentor: {
+          name: 'Vikram Sethi',
+          role: 'Embedded Firmware Lead',
+          city: 'Noida',
+          background: 'Writes firmware for smart energy meters deployed by state electricity boards. Holds two patents in low-power sensing.',
+          record: { cohortsLed: 5, alumni: 104, completionRate: 89, rating: 4.7, since: 2023 },
+        },
+        courses: [
+          {
+            id: 'KEN-221',
+            title: 'Embedded C on ESP32 & Arduino',
+            degrees: ['B.Tech'],
+            hours: 5,
+            seats: [7, 20],
+            start: 'Jan 19, 2027',
+            summary: 'Read sensors, drive actuators and send data to the cloud from a ₹400 microcontroller.',
+            prerequisites: ['C programming basics', 'Basic electronics', 'ESP32 kit (list shared on enrolment)'],
+            weeks: [
+              ['GPIO & timers', 'Blink, debounce and PWM.'],
+              ['Sensors & protocols', 'I2C, SPI and UART.'],
+              ['Connectivity', 'Wi-Fi and MQTT.'],
+              ['Prototype', 'A working IoT device with a demo video.'],
+            ],
+          },
+          {
+            id: 'KEN-222',
+            title: 'Operating Systems Internals in Practice',
+            degrees: ['B.Tech', 'MCA'],
+            hours: 4,
+            seats: [0, 25],
+            start: 'Feb 02, 2027',
+            summary: 'Processes, memory and file systems, learned by modifying a small teaching kernel.',
+            prerequisites: ['C programming', 'Linux command line', 'Computer organisation basics'],
+            weeks: [
+              ['Processes', 'Scheduling and context switches.'],
+              ['Memory', 'Paging and virtual memory.'],
+              ['Concurrency', 'Locks, deadlocks and race conditions.'],
+              ['File systems', 'Inodes, journaling and a final patch.'],
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'MCA',
+    fullName: 'Master of Computer Applications',
+    blurb: 'Backend depth, applied ML and architecture for experienced developers.',
+    sectors: [
+      {
+        id: 'mca-backend',
+        name: 'Distributed Backend Systems',
+        blurb: 'Services that stay correct under load, failures and retries.',
+        outcomes: ['Microservice project', 'Load-test report', 'System design practice'],
+        mentor: {
+          name: 'Elena Fernandes',
+          role: 'Staff Engineer',
+          city: 'Bengaluru',
+          background: 'Led the order service rewrite for a food-delivery platform during IPL-final peaks. Interviews senior backend candidates weekly.',
+          record: { cohortsLed: 9, alumni: 196, completionRate: 91, rating: 4.8, since: 2022 },
+        },
+        courses: [
+          {
+            id: 'KEN-408',
+            title: 'Microservices with Spring Boot & Kafka',
+            degrees: ['MCA', 'B.Tech'],
+            hours: 6,
+            seats: [4, 24],
+            start: 'Jan 12, 2027',
+            summary: 'Split a monolith into services that communicate through events without losing orders.',
+            prerequisites: ['Java and OOP', 'REST API experience', 'Docker installed'],
+            weeks: [
+              ['Service boundaries', 'Where to split and why.'],
+              ['Kafka events', 'Producers, consumers and ordering.'],
+              ['Resilience', 'Retries, idempotency and timeouts.'],
+              ['Load testing', 'Find the bottleneck, fix it, measure again.'],
+            ],
+          },
+          {
+            id: 'KEN-409',
+            title: 'System Design for Backend Interviews',
+            degrees: ['MCA', 'B.Tech'],
+            hours: 3.5,
+            seats: [13, 30],
+            start: 'Jan 26, 2027',
+            summary: 'Design UPI-scale payments, a URL shortener and a chat app, with feedback on your trade-offs.',
+            prerequisites: ['One year of coding experience', 'Database basics', 'Familiarity with HTTP'],
+            weeks: [
+              ['Building blocks', 'Caches, queues, load balancers.'],
+              ['Data at scale', 'Sharding, replication, consistency.'],
+              ['Case studies', 'Payments and messaging systems.'],
+              ['Mock interviews', 'Two recorded rounds with written feedback.'],
+            ],
+          },
+        ],
+      },
+      {
+        id: 'mca-ml',
+        name: 'Applied Machine Learning',
+        blurb: 'Production ML: features, deployment, monitoring and cost.',
+        outcomes: ['Deployed model API', 'Monitoring dashboard', 'MLOps vocabulary'],
+        mentor: {
+          name: 'Farhan Qureshi',
+          role: 'ML Engineer',
+          city: 'Hyderabad',
+          background: 'Maintains fraud-detection models for a lending app with 20M users. Previously taught at a Hyderabad engineering college.',
+          record: { cohortsLed: 6, alumni: 128, completionRate: 88, rating: 4.7, since: 2023 },
+        },
+        courses: [
+          {
+            id: 'KEN-421',
+            title: 'MLOps: Deploying & Monitoring Models',
+            degrees: ['MCA', 'B.Tech'],
+            hours: 5,
+            seats: [6, 25],
+            start: 'Jan 19, 2027',
+            summary: 'Take a trained model to a versioned API and watch it for drift once it goes live.',
+            prerequisites: ['Python and scikit-learn', 'Docker basics', 'Git'],
+            weeks: [
+              ['Packaging models', 'Versioning data and artefacts.'],
+              ['Serving', 'FastAPI endpoints and batching.'],
+              ['Monitoring', 'Drift, latency and alerts.'],
+              ['Retraining', 'Pipelines that run on a schedule.'],
+            ],
+          },
+          {
+            id: 'KEN-422',
+            title: 'NLP for Indian Languages',
+            degrees: ['MCA', 'B.Tech', 'BA Linguistics'],
+            hours: 4.5,
+            seats: [2, 20],
+            start: 'Feb 02, 2027',
+            summary: 'Tokenise, classify and translate Hindi, Tamil and Marathi text with open multilingual models.',
+            prerequisites: ['Python', 'Basic ML concepts', 'GPU access via Colab'],
+            weeks: [
+              ['Text in Indic scripts', 'Unicode, normalisation, transliteration.'],
+              ['Classification', 'Fine-tuning a multilingual encoder.'],
+              ['Translation', 'Evaluating with real speakers.'],
+              ['Project', 'A small tool for a local use case.'],
+            ],
+          },
+        ],
+      },
+      {
+        id: 'mca-cloud',
+        name: 'Enterprise Cloud Architecture',
+        blurb: 'Designing secure, cost-aware cloud systems for large organisations.',
+        outcomes: ['Reference architecture', 'Terraform modules', 'Cost review'],
+        mentor: {
+          name: 'Lakshmi Narayanan',
+          role: 'Principal Cloud Architect',
+          city: 'Chennai',
+          background: 'Moved a public-sector bank\u2019s core reporting to the cloud. Holds AWS and Azure architect certifications.',
+          record: { cohortsLed: 7, alumni: 151, completionRate: 92, rating: 4.8, since: 2022 },
+        },
+        courses: [
+          {
+            id: 'KEN-431',
+            title: 'Infrastructure as Code with Terraform',
+            degrees: ['MCA', 'B.Tech', 'BCA'],
+            hours: 4,
+            seats: [10, 25],
+            start: 'Jan 12, 2027',
+            summary: 'Describe networks, compute and databases in code so environments can be rebuilt in minutes.',
+            prerequisites: ['Linux basics', 'One cloud provider account', 'Git'],
+            weeks: [
+              ['Terraform basics', 'Providers, state and plans.'],
+              ['Modules', 'Reusable, reviewed building blocks.'],
+              ['Environments', 'Dev, staging, production.'],
+              ['Policy & cost', 'Guardrails and budget alerts.'],
+            ],
+          },
+          {
+            id: 'KEN-432',
+            title: 'Cloud Security & Compliance for Indian Enterprises',
+            degrees: ['MCA', 'B.Tech'],
+            hours: 3.5,
+            seats: [1, 20],
+            start: 'Feb 02, 2027',
+            summary: 'Apply IAM, encryption and logging to meet RBI and DPDP Act expectations.',
+            prerequisites: ['Cloud fundamentals', 'Networking basics', 'Interest in security'],
+            weeks: [
+              ['Identity', 'Least privilege and role design.'],
+              ['Data protection', 'Encryption and key management.'],
+              ['Logging & audit', 'Evidence auditors ask for.'],
+              ['Regulation', 'RBI guidelines and the DPDP Act in practice.'],
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'BBA',
+    fullName: 'Bachelor of Business Administration',
+    blurb: 'Product, marketing and operations skills for startup and management-trainee roles.',
+    sectors: [
+      {
+        id: 'bba-product',
+        name: 'Product & Growth Strategy',
+        blurb: 'Decide what to build, measure whether it worked and explain why.',
+        outcomes: ['Product teardown', 'Growth experiment plan', 'PM case practice'],
+        mentor: {
+          name: 'Ishita Malhotra',
+          role: 'Product Manager',
+          city: 'Bengaluru',
+          background: 'Leads growth for a vernacular content app with users in tier-2 and tier-3 cities. Former management consultant.',
+          record: { cohortsLed: 8, alumni: 203, completionRate: 90, rating: 4.8, since: 2022 },
+        },
+        courses: [
+          {
+            id: 'KEN-511',
+            title: 'Product Management Foundations',
+            degrees: ['BBA', 'B.Com', 'BCA'],
+            hours: 4,
+            seats: [8, 30],
+            start: 'Jan 19, 2027',
+            summary: 'Write a problem statement, prioritise a roadmap and present a feature pitch to a mock leadership panel.',
+            prerequisites: ['Curiosity about apps you use', 'Spreadsheet basics', 'No coding required'],
+            weeks: [
+              ['User problems', 'Interviews and problem statements.'],
+              ['Prioritisation', 'RICE, trade-offs and saying no.'],
+              ['Specs', 'Writing a PRD engineers can build from.'],
+              ['Pitch', 'Present and defend your roadmap.'],
+            ],
+          },
+          {
+            id: 'KEN-512',
+            title: 'Growth Metrics & Experimentation',
+            degrees: ['BBA', 'B.Com'],
+            hours: 3.5,
+            seats: [2, 25],
+            start: 'Feb 02, 2027',
+            summary: 'Define activation and retention for a consumer app and design A/B tests that can actually reach a conclusion.',
+            prerequisites: ['Basic statistics', 'Excel or Google Sheets', 'Product Foundations or equivalent'],
+            weeks: [
+              ['North-star metrics', 'Choosing what to measure.'],
+              ['Funnels & cohorts', 'Finding where users drop.'],
+              ['Experiments', 'Hypotheses, sample size, results.'],
+              ['Readout', 'A growth memo with a recommendation.'],
+            ],
+          },
+        ],
+      },
+      {
+        id: 'bba-marketing',
+        name: 'Brand & Performance Marketing',
+        blurb: 'Campaigns that build a brand and paid channels that can be measured.',
+        outcomes: ['Live campaign brief', 'Ads account practice', 'Brand audit'],
+        mentor: {
+          name: 'Kavya Reddy',
+          role: 'Head of Performance Marketing',
+          city: 'Mumbai',
+          background: 'Manages festive-season ad budgets for a D2C apparel brand. Previously at a Mumbai creative agency.',
+          record: { cohortsLed: 7, alumni: 176, completionRate: 87, rating: 4.6, since: 2023 },
+        },
+        courses: [
+          {
+            id: 'KEN-521',
+            title: 'Performance Marketing: Meta & Google Ads',
+            degrees: ['BBA', 'B.Com', 'BA'],
+            hours: 4,
+            seats: [5, 30],
+            start: 'Jan 12, 2027',
+            summary: 'Plan, launch and optimise campaigns with a small real budget, then report return on ad spend.',
+            prerequisites: ['Basic marketing concepts', 'Spreadsheet basics', 'Meta Business account'],
+            weeks: [
+              ['Audiences', 'Targeting and creative testing.'],
+              ['Search ads', 'Keywords, bids and quality score.'],
+              ['Measurement', 'Pixels, UTMs and attribution.'],
+              ['Optimise', 'Cut, scale and report.'],
+            ],
+          },
+          {
+            id: 'KEN-522',
+            title: 'Brand Strategy for Indian Consumer Markets',
+            degrees: ['BBA', 'BA'],
+            hours: 3,
+            seats: [0, 20],
+            start: 'Jan 26, 2027',
+            summary: 'Position a regional brand for national growth without losing what made it local.',
+            prerequisites: ['Interest in consumer brands', 'Presentation skills', 'No tools required'],
+            weeks: [
+              ['Positioning', 'Who it is for and why it wins.'],
+              ['Consumer research', 'Tier-2 and rural insight.'],
+              ['Brand identity', 'Voice, visuals and consistency.'],
+              ['Campaign', 'An integrated launch plan.'],
+            ],
+          },
+        ],
+      },
+      {
+        id: 'bba-ops',
+        name: 'Operations & Startup Finance',
+        blurb: 'Unit economics, supply chains and the numbers founders get asked about.',
+        outcomes: ['Unit-economics model', 'Ops process map', 'Investor deck'],
+        mentor: {
+          name: 'Aditya Joshi',
+          role: 'Founder & COO',
+          city: 'Ahmedabad',
+          background: 'Co-founded a cold-chain logistics startup serving dairy co-operatives in Gujarat. Raised two rounds of funding.',
+          record: { cohortsLed: 5, alumni: 117, completionRate: 93, rating: 4.9, since: 2023 },
+        },
+        courses: [
+          {
+            id: 'KEN-531',
+            title: 'Unit Economics & Startup Financial Planning',
+            degrees: ['BBA', 'B.Com'],
+            hours: 3.5,
+            seats: [9, 25],
+            start: 'Jan 19, 2027',
+            summary: 'Model CAC, LTV and burn for an early-stage startup and build the plan investors ask for.',
+            prerequisites: ['Accounting basics', 'Excel formulas', 'Interest in startups'],
+            weeks: [
+              ['Unit economics', 'CAC, contribution margin, LTV.'],
+              ['Revenue models', 'Subscriptions, marketplaces, D2C.'],
+              ['Planning', 'Burn, runway and hiring plans.'],
+              ['Pitch', 'Present your numbers to a mock investor.'],
+            ],
+          },
+          {
+            id: 'KEN-532',
+            title: 'Supply Chain & Operations Management',
+            degrees: ['BBA', 'B.Com', 'B.Tech'],
+            hours: 4,
+            seats: [3, 30],
+            start: 'Feb 02, 2027',
+            summary: 'Map, measure and improve the operations of a kirana-to-warehouse supply chain.',
+            prerequisites: ['Business studies basics', 'Spreadsheet skills', 'No prior ops experience'],
+            weeks: [
+              ['Process mapping', 'Where time and money go.'],
+              ['Inventory', 'Reorder points and safety stock.'],
+              ['Logistics', 'Routing and last-mile costs.'],
+              ['Improvement', 'A recommendation backed by data.'],
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'B.Com',
+    fullName: 'Bachelor of Commerce',
+    blurb: 'Accounting practice, valuation and markets for finance and CA-track careers.',
+    sectors: [
+      {
+        id: 'bcom-modeling',
+        name: 'Financial Modeling & Valuation',
+        blurb: 'Three-statement models and valuations built from real annual reports.',
+        outcomes: ['Excel model', 'Valuation memo', 'Analyst interview prep'],
+        mentor: {
+          name: 'Siddharth Menon',
+          role: 'CA & AVP Valuation',
+          city: 'Mumbai',
+          background: 'Chartered Accountant with nine years in transaction advisory. Has built valuation models for mid-cap listings on NSE and BSE.',
+          record: { cohortsLed: 9, alumni: 254, completionRate: 93, rating: 4.7, since: 2022 },
+        },
+        courses: [
+          {
+            id: 'KEN-118',
+            title: 'Financial Modeling, Tally Prime & Equity Valuation',
+            degrees: ['B.Com', 'BBA', 'BA Economics'],
+            hours: 4,
+            seats: [8, 30],
+            start: 'Feb 02, 2027',
+            summary: 'Build a three-statement model in Excel and value a listed Indian company from its annual report.',
+            prerequisites: ['First-year accounting', 'Excel basics', 'Tally Prime educational licence'],
+            weeks: [
+              ['Bookkeeping in Tally Prime', 'Ledgers, vouchers and GST entries.'],
+              ['Three-statement model', 'Linking P&L, balance sheet, cash flow.'],
+              ['Valuation methods', 'DCF, comparables and assumptions.'],
+              ['Research note', 'Write and defend a buy, hold or sell call.'],
+            ],
+          },
+          {
+            id: 'KEN-119',
+            title: 'Advanced Excel for Finance Roles',
+            degrees: ['B.Com', 'BBA'],
+            hours: 3,
+            seats: [16, 30],
+            start: 'Jan 12, 2027',
+            summary: 'Lookups, pivot tables and scenario analysis at the speed finance teams expect in their first week.',
+            prerequisites: ['Excel basics', 'Windows or Mac with Excel', 'No finance background needed'],
+            weeks: [
+              ['Formulas', 'XLOOKUP, INDEX-MATCH, dynamic arrays.'],
+              ['Pivot tables', 'Summaries managers ask for.'],
+              ['Scenarios', 'Sensitivity tables and goal seek.'],
+              ['Speed test', 'A timed case like a real assessment.'],
+            ],
+          },
+        ],
+      },
+      {
+        id: 'bcom-gst',
+        name: 'GST, Tally & Audit Practice',
+        blurb: 'Hands-on compliance work that CA firms and accounts teams hire for.',
+        outcomes: ['GST return filing practice', 'Audit working papers', 'Articleship readiness'],
+        mentor: {
+          name: 'Pooja Agarwal',
+          role: 'Chartered Accountant, Audit Partner',
+          city: 'Kolkata',
+          background: 'Runs statutory and GST audits for manufacturing clients in eastern India. Trains articled assistants every year.',
+          record: { cohortsLed: 10, alumni: 289, completionRate: 94, rating: 4.8, since: 2021 },
+        },
+        courses: [
+          {
+            id: 'KEN-141',
+            title: 'GST Returns & Compliance in Practice',
+            degrees: ['B.Com', 'BBA'],
+            hours: 3.5,
+            seats: [6, 30],
+            start: 'Jan 19, 2027',
+            summary: 'Prepare GSTR-1 and GSTR-3B for sample businesses, reconcile input tax credit and handle notices.',
+            prerequisites: ['Basic indirect tax knowledge', 'Tally or Excel', 'GST portal test login (guided)'],
+            weeks: [
+              ['GST structure', 'Supplies, rates and place of supply.'],
+              ['Returns', 'GSTR-1, GSTR-3B and timelines.'],
+              ['ITC reconciliation', 'Matching against GSTR-2B.'],
+              ['Notices', 'Replying to common department queries.'],
+            ],
+          },
+          {
+            id: 'KEN-142',
+            title: 'Statutory Audit Fundamentals',
+            degrees: ['B.Com'],
+            hours: 4,
+            seats: [0, 20],
+            start: 'Feb 02, 2027',
+            summary: 'Plan an audit, test controls and draft working papers the way an articleship team does.',
+            prerequisites: ['Financial accounting', 'Companies Act basics', 'Interest in the CA track'],
+            weeks: [
+              ['Audit planning', 'Materiality and risk.'],
+              ['Internal controls', 'Walkthroughs and testing.'],
+              ['Substantive testing', 'Vouching and verification.'],
+              ['Reporting', 'Drafting observations and the report.'],
+            ],
+          },
+        ],
+      },
+      {
+        id: 'bcom-equity',
+        name: 'Equity & Investment Analysis',
+        blurb: 'Read markets, analyse stocks and build portfolios with discipline.',
+        outcomes: ['Stock pitch', 'Portfolio tracker', 'NISM exam familiarity'],
+        mentor: {
+          name: 'Rahul Ghosh',
+          role: 'Equity Research Analyst',
+          city: 'Mumbai',
+          background: 'Covers Indian banking and NBFC stocks for an institutional broker. CFA charterholder.',
+          record: { cohortsLed: 6, alumni: 158, completionRate: 89, rating: 4.7, since: 2023 },
+        },
+        courses: [
+          {
+            id: 'KEN-151',
+            title: 'Equity Research on Indian Listed Companies',
+            degrees: ['B.Com', 'BBA', 'BA Economics'],
+            hours: 4,
+            seats: [2, 25],
+            start: 'Jan 26, 2027',
+            summary: 'Analyse a sector, compare peers and present a stock pitch with a clear target price.',
+            prerequisites: ['Financial statements basics', 'Excel', 'Interest in markets'],
+            weeks: [
+              ['Industry analysis', 'Porter, cycles and regulation.'],
+              ['Company analysis', 'Ratios and management quality.'],
+              ['Valuation', 'Multiples and target prices.'],
+              ['Stock pitch', 'Present to a panel of analysts.'],
+            ],
+          },
+          {
+            id: 'KEN-152',
+            title: 'Personal Finance & Portfolio Construction',
+            degrees: ['B.Com', 'BA', 'All Streams'],
+            hours: 2.5,
+            seats: [18, 30],
+            start: 'Jan 12, 2027',
+            summary: 'Understand mutual funds, SIPs, tax-saving instruments and risk before investing your first salary.',
+            prerequisites: ['No prior knowledge', 'A spreadsheet tool', 'Curiosity about money'],
+            weeks: [
+              ['Basics', 'Inflation, compounding, risk.'],
+              ['Instruments', 'Equity, debt, gold and mutual funds.'],
+              ['Tax', 'ELSS, PPF and the new regime.'],
+              ['Your plan', 'A simple, written portfolio policy.'],
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'BA',
+    fullName: 'Bachelor of Arts',
+    blurb: 'Research, writing and data skills for policy, media and content roles.',
+    sectors: [
+      {
+        id: 'ba-policy',
+        name: 'Public Policy & Research',
+        blurb: 'Read government documents critically and write briefs decision-makers use.',
+        outcomes: ['Policy brief', 'Field research plan', 'Fellowship application review'],
+        mentor: {
+          name: 'Meera Krishnan',
+          role: 'Policy Fellow',
+          city: 'New Delhi',
+          background: 'Researches state welfare schemes and writes for a national data desk. Advises two state governments on scheme evaluation.',
+          record: { cohortsLed: 5, alumni: 98, completionRate: 95, rating: 4.9, since: 2023 },
+        },
+        courses: [
+          {
+            id: 'KEN-402',
+            title: 'Public Policy Research, Data Journalism & UX Writing',
+            degrees: ['BA', 'B.Com', 'All Streams'],
+            hours: 3.5,
+            seats: [0, 20],
+            start: 'Jan 26, 2027',
+            summary: 'Read a policy brief critically, turn public data into a reported story and rewrite a government form.',
+            prerequisites: ['Comfortable writing in English', 'Spreadsheet basics', 'Interest in public affairs'],
+            weeks: [
+              ['Policy research', 'Budgets, gazette notifications and briefs.'],
+              ['Public data', 'data.gov.in, NSSO and messy tables.'],
+              ['Data journalism', 'Charts, sourcing and the story.'],
+              ['UX writing', 'Plain-language rewrites tested with users.'],
+            ],
+          },
+          {
+            id: 'KEN-403',
+            title: 'Writing Policy Briefs for Government & NGOs',
+            degrees: ['BA', 'BA Economics'],
+            hours: 3,
+            seats: [7, 25],
+            start: 'Feb 02, 2027',
+            summary: 'Turn research into a four-page brief with a clear recommendation and evidence a minister\u2019s office can use.',
+            prerequisites: ['Strong English writing', 'Interest in governance', 'No tools required'],
+            weeks: [
+              ['Framing', 'The problem, the audience, the ask.'],
+              ['Evidence', 'Using data and case studies well.'],
+              ['Options', 'Costs, trade-offs and feasibility.'],
+              ['Final brief', 'Edited and reviewed by a practitioner.'],
+            ],
+          },
+        ],
+      },
+      {
+        id: 'ba-editorial',
+        name: 'Editorial & UX Content',
+        blurb: 'Writing for newsrooms, brands and product interfaces.',
+        outcomes: ['Published clips', 'UX writing portfolio', 'Editing tests'],
+        mentor: {
+          name: 'Nandini Rao',
+          role: 'Content Design Lead',
+          city: 'Bengaluru',
+          background: 'Writes interface copy for a banking app in English, Hindi and Kannada. Former features editor at a national daily.',
+          record: { cohortsLed: 7, alumni: 183, completionRate: 91, rating: 4.8, since: 2022 },
+        },
+        courses: [
+          {
+            id: 'KEN-611',
+            title: 'UX Writing & Content Design',
+            degrees: ['BA', 'BBA', 'All Streams'],
+            hours: 3.5,
+            seats: [2, 25],
+            start: 'Jan 19, 2027',
+            summary: 'Write buttons, errors and onboarding flows that people understand on the first read, in more than one language.',
+            prerequisites: ['Clear writing in English', 'Figma free account', 'No design experience needed'],
+            weeks: [
+              ['Principles', 'Clarity, tone and accessibility.'],
+              ['Microcopy', 'Buttons, errors and empty states.'],
+              ['Flows', 'Onboarding and forms.'],
+              ['Portfolio', 'Three case studies with before and after.'],
+            ],
+          },
+          {
+            id: 'KEN-612',
+            title: 'Feature Writing & Editing for Digital Media',
+            degrees: ['BA', 'All Streams'],
+            hours: 3,
+            seats: [10, 25],
+            start: 'Feb 02, 2027',
+            summary: 'Pitch, report and edit a long-form feature, with a real editor marking up every draft.',
+            prerequisites: ['Strong reading habit', 'English writing', 'A topic you care about'],
+            weeks: [
+              ['Pitching', 'Finding a story editors want.'],
+              ['Reporting', 'Interviews and fact-checking.'],
+              ['Structure', 'Ledes, nut grafs and endings.'],
+              ['Editing', 'Revising to publication standard.'],
+            ],
+          },
+        ],
+      },
+      {
+        id: 'ba-behavioral',
+        name: 'Behavioral & Economic Data',
+        blurb: 'Surveys, experiments and economic data for research and consulting roles.',
+        outcomes: ['Survey design', 'Analysis in R or Python', 'Research presentation'],
+        mentor: {
+          name: 'Tanvi Shah',
+          role: 'Research Economist',
+          city: 'New Delhi',
+          background: 'Designs field experiments on financial inclusion in rural Rajasthan and Bihar for a development research lab.',
+          record: { cohortsLed: 4, alumni: 86, completionRate: 94, rating: 4.9, since: 2024 },
+        },
+        courses: [
+          {
+            id: 'KEN-621',
+            title: 'Survey Design & Field Research Methods',
+            degrees: ['BA', 'BA Economics', 'All Streams'],
+            hours: 3.5,
+            seats: [8, 25],
+            start: 'Jan 12, 2027',
+            summary: 'Design a survey, sample respondents fairly and collect clean data with KoboToolbox.',
+            prerequisites: ['Basic statistics', 'Interest in social research', 'Android phone or laptop'],
+            weeks: [
+              ['Research questions', 'From curiosity to a testable question.'],
+              ['Questionnaire design', 'Wording, bias and translation.'],
+              ['Sampling', 'Who to ask and how many.'],
+              ['Fieldwork', 'Collect, clean and report.'],
+            ],
+          },
+          {
+            id: 'KEN-622',
+            title: 'Behavioral Economics with R',
+            degrees: ['BA Economics', 'BA', 'B.Com'],
+            hours: 4,
+            seats: [1, 20],
+            start: 'Feb 02, 2027',
+            summary: 'Analyse experimental data on nudges and decision-making, and present findings to non-specialists.',
+            prerequisites: ['Intermediate statistics', 'RStudio installed', 'Microeconomics basics'],
+            weeks: [
+              ['Biases & heuristics', 'What the evidence shows.'],
+              ['Experiments', 'Randomisation and treatment effects.'],
+              ['Analysis in R', 'Regressions and visualisation.'],
+              ['Presentation', 'Findings for a policy audience.'],
+            ],
+          },
+        ],
+      },
+    ],
+  },
+];
+
+/* ---------- Data model ---------- */
+const DEG=SEED.map(d=>({...d,sectors:d.sectors.map(s=>({...s,courses:s.courses.map(c=>({
+  id:c.id,title:c.title,degrees:c.degrees,hours:c.hours,left:c.seats[0],total:c.seats[1],start:c.start,summary:c.summary,
+  prereq:c.prerequisites,weeks:c.weeks.map(([t,d])=>({t,d})),category:s.name,m:s.mentor}))}))}));
+const COURSES=DEG.flatMap(d=>d.sectors.flatMap(s=>s.courses));
+const KEY='kenneth:v4',MAXH=30;
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ic=n=>`<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const fmt=t=>new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}).format(t);
+const smooth=()=>matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
+const keepFocus=fn=>{const id=document.activeElement&&document.activeElement.id;fn();if(id){const e=document.getElementById(id);if(e)e.focus({preventScroll:true})}};
+
+/* ---------- State + localStorage ---------- */
+function seedState(){
+  const n=Date.now(),P={name:'Ananya Sharma',email:'ananya.sharma@jaipurcollege.edu.in',sid:'21BCOM0457',phone:'9829012345'};
+  return{budget:14,seq:422,profile:P,records:[
+    {ref:'ENR-27-00412',courseId:'KEN-111',...P,at:n-9*864e5,updated:n-8.9*864e5,status:'confirmed',stage:3,mods:[true,true,false,false]},
+    {ref:'ENR-27-00415',courseId:'KEN-121',...P,at:n-2*60e3,updated:n-60e3,status:'processing',stage:1,mods:[false,false,false,false]},
+    {ref:'ENR-27-00418',courseId:'KEN-131',...P,sid:'21BCOM0475',at:n-26*36e5,updated:n-25*36e5,status:'action',stage:1,mods:[false,false,false,false],
+      note:'Student ID 21BCOM0475 could not be matched to your college directory. Re-enter it to continue.'},
+    {ref:'ENR-27-00421',courseId:'KEN-122',...P,at:n-5*864e5,updated:n-5*864e5,status:'waitlist',stage:0,pos:3,mods:[false,false,false,false]}]};
+}
+function load(){try{const r=JSON.parse(localStorage.getItem(KEY));if(r&&Array.isArray(r.records)&&typeof r.budget==='number')return r}catch(e){}return seedState()}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+let S=load();save();
+
+/* ---------- Helpers ---------- */
+const byId=id=>COURSES.find(c=>c.id===id),get=ref=>S.records.find(r=>r.ref===ref),recOf=id=>S.records.find(r=>r.courseId===id);
+const left=c=>c.left-S.records.filter(r=>r.courseId===c.id&&r.status!=='waitlist').length;
+const status=c=>{const l=left(c);return l<=0?['Waitlist Full','full']:l/c.total<=.1?['Filling Fast','fast']:['Open','']};
+const active=()=>S.records.filter(r=>r.status!=='waitlist');
+const committed=()=>active().reduce((s,r)=>s+byId(r.courseId).hours,0);
+const sm=(el)=>el&&el.scrollIntoView({behavior:smooth(),block:'start'});
+let locks=0;
+const lock=()=>{if(!locks++)document.documentElement.classList.add('locked')};
+const unlock=()=>{if(locks>0&&!--locks)document.documentElement.classList.remove('locked')};
+const show=d=>{if(!d.open){lock();d.showModal()}};
+
+/* ---------- Toasts + clipboard ---------- */
+function toast(msg,type='ok',ms=3800){
+  const box=$('#toasts'),el=document.createElement('div');
+  el.className='toast'+(type==='ok'?'':' '+type);
+  el.innerHTML=`${ic(type==='ok'?'check':'alert')}<p>${esc(msg)}</p><button type="button" aria-label="Dismiss notification">${ic('x')}</button>`;
+  const kill=()=>{el.classList.add('out');setTimeout(()=>el.remove(),250)};
+  $('button',el).onclick=kill;box.append(el);
+  while(box.children.length>4)box.firstChild.remove();
+  setTimeout(kill,ms);
+}
+async function copy(text){
+  try{await navigator.clipboard.writeText(text);return true}catch(e){}
+  try{const t=document.createElement('textarea');t.value=text;t.setAttribute('readonly','');t.style.cssText='position:fixed;opacity:0';document.body.append(t);t.select();const ok=document.execCommand('copy');t.remove();return ok}catch(e){return false}
+}
+
+/* ---------- Theme, scroll bar, beam ---------- */
+function setTheme(t,persist){
+  document.documentElement.dataset.theme=t;
+  $('#theme').innerHTML=ic(t==='dark'?'sun':'moon');
+  $('#theme').setAttribute('aria-pressed',String(t==='light'));
+  const m=$('meta[name=theme-color]');if(m)m.content=t==='dark'?'#0d1110':'#f7f5f0';
+  if(persist)try{localStorage.setItem('kenneth:theme',t)}catch(e){}
+}
+setTheme(document.documentElement.dataset.theme==='light'?'light':'dark');
+$('#theme').onclick=()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark',true);
+
+const bar=$('#bar');let tick=0;
+const prog=()=>{tick=0;const h=document.documentElement.scrollHeight-innerHeight;bar.style.transform=`scaleX(${h>0?Math.min(1,scrollY/h):0})`};
+addEventListener('scroll',()=>{tick||(tick=requestAnimationFrame(prog))},{passive:true});addEventListener('resize',prog);prog();
+
+$$('[data-beam]').forEach(el=>{let f=0;
+  el.addEventListener('pointermove',e=>{if(f)return;f=requestAnimationFrame(()=>{f=0;const r=el.getBoundingClientRect();
+    el.style.setProperty('--mx',e.clientX-r.left+'px');el.style.setProperty('--my',e.clientY-r.top+'px')})},{passive:true})});
+
+/* ---------- Mobile drawer ---------- */
+const dw=$('#drawer-wrap'),dr=$('#drawer');
+function menu(open){
+  if(open===dw.classList.contains('open'))return;
+  dw.classList.toggle('open',open);dw.setAttribute('aria-hidden',String(!open));dr.inert=!open;
+  $('#menu-open').setAttribute('aria-expanded',String(open));
+  if(open){lock();$('#menu-close').focus()}else{unlock();$('#menu-open').focus({preventScroll:true})}
+}
+$('#menu-open').onclick=()=>menu(true);$('#menu-close').onclick=()=>menu(false);
+dr.addEventListener('keydown',e=>{if(e.key!=='Tab')return;const f=$$('button,a[href]',dr),a=f[0],z=f[f.length-1];
+  if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus()}else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus()}});
+addEventListener('keydown',e=>{if(e.key==='Escape')menu(false)});
+matchMedia('(min-width:768px)').addEventListener('change',e=>{if(e.matches)menu(false)});
+
+/* ---------- Study bandwidth planner ---------- */
+const pin=$('#pl-in'),perr=$('#pl-err');
+function validateHours(raw){
+  raw=raw.trim();
+  if(!raw)return'Enter your weekly hours.';
+  if(!/^\d+(\.\d+)?$/.test(raw))return'Use a number, for example 10.';
+  const n=Number(raw);
+  if(n<1)return'Set at least 1 hour per week.';
+  if(n>MAXH)return`Keep it at ${MAXH} hours or fewer.`;
+  if(Math.round(n*2)!==n*2)return'Use half-hour steps, e.g. 7.5.';
+  return'';
+}
+function showHoursErr(e){pin.setAttribute('aria-invalid',String(!!e));perr.className='msg'+(e?' bad':'');perr.textContent=e||`Between 1 and ${MAXH} hours, in half-hour steps.`;if(e)perr.setAttribute('role','alert');else perr.removeAttribute('role')}
+function renderPlanner(){
+  const u=committed(),b=S.budget,over=u>b;
+  $('#pl-state').textContent=over?'Over capacity':'Within capacity';$('#pl-state').classList.toggle('over',over);
+  $('#pl-nums').innerHTML=`${u.toFixed(1)} <span class="muted">/ ${b.toFixed(1)} hrs</span>`;
+  const m=$('#pl-meter');m.setAttribute('aria-valuemax',b);m.setAttribute('aria-valuenow',u);
+  $('#pl-fill').style.width=Math.min(100,u/b*100)+'%';
+  $('#pl-note').textContent=over?`${(u-b).toFixed(1)} hrs over budget. Consider dropping a track or raising your budget.`:`${(b-u).toFixed(1)} hrs free this week.`;
+  $('#pl-list').innerHTML=active().length?active().map(r=>{const c=byId(r.courseId);return`<li><span><span class="muted num">${c.id}</span> &nbsp;${esc(c.title)}</span><span class="muted num">${c.hours.toFixed(1)} h</span></li>`}).join(''):'<li class="muted">No tracks yet. Your load appears here.</li>';
+}
+pin.addEventListener('input',()=>{const e=validateHours(pin.value);showHoursErr(e);if(!e){S.budget=Number(pin.value);save();renderPlanner()}});
+pin.addEventListener('blur',()=>{if(validateHours(pin.value)){pin.value=S.budget;showHoursErr('')}});
+pin.addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();stepHours(e.key==='ArrowUp'?.5:-.5)}});
+function stepHours(d){S.budget=Math.min(MAXH,Math.max(1,S.budget+d));pin.value=S.budget;showHoursErr('');save();renderPlanner()}
+
+/* ---------- Before / After ---------- */
+const ba=$('#ba'),rng=$('#ba-range');let anim=0;
+function setP(v){ba.style.setProperty('--p',v+'%');rng.value=v;
+  $$('[data-act=ba]').forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.v==='before'&&v>=99)||(b.dataset.v==='after'&&v<=1))))}
+function tween(to){cancelAnimationFrame(anim);const from=Number(rng.value);
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){setP(to);return}
+  const t0=performance.now(),dur=480;
+  const f=t=>{const k=Math.min(1,(t-t0)/dur),e=1-Math.pow(1-k,3);setP(from+(to-from)*e);if(k<1)anim=requestAnimationFrame(f)};anim=requestAnimationFrame(f)}
+rng.addEventListener('input',()=>{cancelAnimationFrame(anim);setP(Number(rng.value))});
+setP(50);
+
+/* ---------- Degree explorer ---------- */
+const X={deg:null,sec:null,q:'',st:''};
+const mentorHTML=(c,full)=>{const m=c.m,ini=m.name.split(' ').map(p=>p[0]).join('').slice(0,2);
+  return`<figure class="mentor" aria-label="Mentor: ${esc(m.name)}"><div class="who"><span class="avatar" aria-hidden="true">${ini}</span><figcaption><b>${esc(m.name)}</b><br><span class="muted small">${esc(m.role)} · ${esc(m.city)}</span></figcaption></div>
+  <p class="${full?'':'clamp'}">${esc(m.background)}</p>
+  <dl><div><dt>Cohorts led</dt><dd>${m.record.cohortsLed}</dd></div><div><dt>Batch rating</dt><dd>${m.record.rating.toFixed(1)} / 5</dd></div><div><dt>Completion</dt><dd>${m.record.completionRate}%</dd></div></dl>
+  ${full?`<p class="small">On Kenneth since ${m.record.since} · ${m.record.alumni} alumni</p>`:''}</figure>`};
+function courseHTML(c){
+  const l=left(c),[sl,sc]=status(c),r=recOf(c.id),full=l<=0;
+  const btn=r?`<button type="button" class="btn btn-primary" disabled>${r.status==='waitlist'?'On waitlist':ic('check')+' Enrolled'}</button>`
+    :`<button type="button" class="btn btn-primary" data-act="enroll" data-id="${c.id}">${full?'Join Waitlist':'Enroll in Track'}</button>`;
+  return`<article class="card lift course" aria-labelledby="t-${c.id}">
+  <div class="row between wrap-r gap"><span class="row gap"><span class="muted small num">${c.id}</span><span class="chip">${esc(c.category)}</span></span><span class="status ${sc}">${sl}</span></div>
+  <div class="field" style="gap:12px"><h3 id="t-${c.id}">${esc(c.title)}</h3><ul class="tags" aria-label="Eligible degrees">${c.degrees.map(d=>`<li>${esc(d)}</li>`).join('')}</ul><p class="muted small">${esc(c.summary)}</p></div>
+  ${mentorHTML(c,false)}
+  <dl class="kv"><div><dt>Commitment</dt><dd class="num">${c.hours.toFixed(1)} hrs/wk</dd></div><div><dt>Seats</dt><dd class="num">${Math.max(0,l)} of ${c.total} left</dd><div class="bar-s" aria-hidden="true"><i style="width:${(c.total-Math.max(0,l))/c.total*100}%"></i></div></div></dl>
+  <div class="btns"><button type="button" class="btn btn-ghost" data-act="inspect" data-id="${c.id}">Inspect Syllabus</button>${btn}</div></article>`}
+function renderEx(){
+  const d=DEG.find(x=>x.id===X.deg),s=d&&d.sectors.find(x=>x.id===X.sec);
+  let h=`<nav class="crumb" aria-label="Breadcrumb"><button type="button" data-act="deg-clear" ${d?'':'aria-current="page"'}>All degrees</button>`;
+  if(d)h+=`${ic('chev')}<button type="button" data-act="sec-clear" ${s?'':'aria-current="page"'}>${esc(d.id)}</button>`;
+  if(s)h+=`${ic('chev')}<span aria-current="page">${esc(s.name)}</span>`;
+  h+=`</nav><div class="block"><p class="step"><b>Step 1</b> · Pick your degree</p><div class="degs" role="group" aria-label="Degree streams">`+DEG.map(x=>{
+    const n=x.sectors.reduce((a,z)=>a+z.courses.length,0);
+    return`<button type="button" class="tile" data-act="deg" data-id="${esc(x.id)}" aria-pressed="${x.id===X.deg}"><span class="big-s">${esc(x.id)}</span><small>${esc(x.fullName)}</small><span class="meta num">${x.sectors.length} sectors · ${n} tracks</span></button>`}).join('')+`</div></div>`;
+  if(!d)h+=`<div class="empty"><p>Start with your degree.</p><p class="muted small">Its sectors appear here, and each sector opens the tracks mapped to it.</p></div>`;
+  else{
+    h+=`<div class="block"><p class="step"><b>Step 2</b> · Open a sector</p><h3 id="h-sec" tabindex="-1" class="serif h-md" style="outline:0">Sectors in ${esc(d.id)}</h3><p class="muted small">${esc(d.blurb)}</p>
+    <div class="sectors mt" role="group" aria-label="Sectors in ${esc(d.id)}">`+d.sectors.map((z,i)=>{
+      const hs=z.courses.map(c=>c.hours),open=z.courses.reduce((a,c)=>a+Math.max(0,left(c)),0);
+      return`<button type="button" class="tile${i===0?' lead':''}" data-act="sec" data-id="${z.id}" aria-pressed="${z.id===X.sec}"><span class="big-s">${esc(z.name)}</span><span class="muted small">${esc(z.blurb)}</span>${i===0?`<ul>${z.outcomes.map(o=>`<li>${esc(o)}</li>`).join('')}</ul>`:''}
+      <span class="foot"><span class="num">${z.courses.length} tracks · ${Math.min(...hs).toFixed(1)}–${Math.max(...hs).toFixed(1)} hrs/wk · ${open} seats open</span><span class="row" style="gap:4px;color:var(--fg);font-weight:500">${z.id===X.sec?'Open':'View tracks'}${ic('chev')}</span></span></button>`}).join('')+`</div></div>`}
+  if(s){
+    h+=`<div class="block"><p class="step"><b>Step 3</b> · Choose a track</p><div class="toolbar" style="margin-top:0"><div><h3 id="h-trk" tabindex="-1" class="serif h-md" style="outline:0">${esc(s.name)}</h3>
+    <p class="muted small">Mentored by ${esc(s.courses[0].m.name)}, ${esc(s.courses[0].m.city)}.</p></div>
+    <div class="search"><label for="sq" class="sr">Search tracks in this sector</label>${ic('search')}<input id="sq" class="input" type="search" placeholder="Title, ID or skill" autocomplete="off" value="${esc(X.q)}"></div></div><div id="res"></div></div>`}
+  $('#ex').innerHTML=h;renderRes();
+}
+function renderRes(){
+  const box=$('#res');if(!box)return;
+  const d=DEG.find(x=>x.id===X.deg),s=d&&d.sectors.find(x=>x.id===X.sec);if(!s)return;
+  const q=X.q.trim().toLowerCase();
+  const list=s.courses.filter(c=>(!X.st||status(c)[0]===X.st)&&(!q||[c.title,c.id,c.m.name,c.summary,...c.degrees].some(f=>f.toLowerCase().includes(q))));
+  keepFocus(()=>{
+    box.innerHTML=`<div class="row between wrap-r gap" style="margin-bottom:16px"><div class="seg wide" role="group" aria-label="Filter by availability">`+
+      [['','All'],['Open','Open'],['Filling Fast','Filling fast'],['Waitlist Full','Full']].map(([v,l])=>`<button type="button" id="st-${v.replace(' ','')||'all'}" data-act="st" data-v="${v}" aria-pressed="${X.st===v}">${l}</button>`).join('')+
+      `</div><span class="muted small" aria-live="polite">Showing ${list.length} of ${s.courses.length} tracks</span></div>`+
+      (list.length?`<div class="tracks">${list.map(courseHTML).join('')}</div>`:
+      `<div class="empty"><p>Nothing in this sector matches.</p><p class="muted small">Try a different keyword or availability filter.</p><button type="button" class="link" data-act="clear">Clear search and filters</button></div>`)})
+}
+
+/* ---------- Syllabus dialog ---------- */
+function openSyllabus(id){
+  const c=byId(id),l=left(c),[sl,sc]=status(c),r=recOf(id);
+  $('#syl-body').innerHTML=`<div class="syl"><div class="row between top gap"><div class="field" style="gap:8px"><span class="row gap wrap-r"><span class="muted small num">${c.id}</span><span class="chip">${esc(c.category)}</span><span class="status ${sc}">${sl}</span></span>
+    <h2 id="syl-t" class="serif h-md">${esc(c.title)}</h2></div><button type="button" class="icon-btn" data-act="close-dlg" aria-label="Close syllabus">${ic('x')}</button></div>
+    <p class="muted small">${esc(c.summary)}</p>
+    <dl class="grid3"><div><dt>Starts</dt><dd class="num">${esc(c.start)}</dd></div><div><dt>Load</dt><dd class="num">${c.hours.toFixed(1)} hrs/wk</dd></div><div><dt>Seats</dt><dd class="num">${Math.max(0,l)} of ${c.total}</dd></div></dl>
+    <div><h4>Your mentor</h4>${mentorHTML(c,true)}</div>
+    <div><h4>Curriculum</h4><ol>${c.weeks.map((w,i)=>`<li><span>Week ${i+1}</span><span><b>${esc(w.t)}</b><small>${esc(w.d)}</small></span></li>`).join('')}</ol></div>
+    <div><h4>Prerequisites</h4><ul class="pre">${c.prereq.map(p=>`<li>${ic('check')}${esc(p)}</li>`).join('')}</ul></div>
+    <div class="row between wrap-r gap" style="border-top:1px solid var(--line);padding-top:20px"><p class="muted small">${r?(r.status==='waitlist'?`You are #${r.pos} on the waitlist.`:'You hold a seat in this track.'):l>0?`${l} seats remain for the ${esc(c.start)} start.`:'This track is full. Join the waitlist for seat alerts.'}</p>
+    <button type="button" class="btn btn-primary" ${r?'disabled':`data-act="enroll" data-id="${c.id}"`}>${r?(r.status==='waitlist'?'On waitlist':'Enrolled'):l>0?'Enroll in Track':'Join Waitlist'}</button></div></div>`;
+  show($('#syl'));
+}
+
+/* ---------- Enrollment form (enroll / waitlist / fix) ---------- */
+const FORM=$('#enr-form'),F=['name','email','sid','phone'];
+const RULES={
+  name:v=>/^[A-Za-z][A-Za-z .'-]{1,59}$/.test(v.trim())?'':'Enter your full name using letters only.',
+  email:v=>/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim())?'':'Enter a valid email, like name@college.edu.in.',
+  sid:v=>/^[A-Za-z0-9][A-Za-z0-9\/-]{5,15}$/.test(v.trim())?'':'Student ID must be 6 to 16 characters: letters, numbers, / or -.',
+  phone:v=>/^[6-9]\d{9}$/.test(v.replace(/[\s-]/g,''))?'':'Enter a 10-digit Indian mobile number starting with 6 to 9.'};
+let E=null;
+function fieldErr(k,msg){const i=$('#f-'+k),m=$('#e-'+k);if(!i||!m)return;if(i.type!=='checkbox')i.setAttribute('aria-invalid',String(!!msg));m.textContent=msg;m.className='msg'+(msg?' bad':'')}
+function openForm(mode,c,rec){
+  E={mode,c,rec};
+  const P=rec||S.profile||{};
+  $('#enr-t').textContent=mode==='fix'?'Fix your details':mode==='waitlist'?'Join the waitlist':'Enroll in track';
+  $('#enr-sub').textContent=`${c.id} · ${c.title}`;
+  $('#enr-go').textContent=mode==='fix'?'Resubmit for verification':mode==='waitlist'?'Join waitlist':'Submit application';
+  F.forEach(k=>{$('#f-'+k).value=P[k]||'';fieldErr(k,'')});
+  $('#f-ok').checked=mode==='fix';fieldErr('ok','');
+  $$('[data-full]').forEach(el=>el.hidden=mode==='waitlist');
+  show($('#enr'));$('#f-'+(mode==='fix'?'sid':'name')).focus();
+}
+F.forEach(k=>{$('#f-'+k).addEventListener('blur',e=>{if(E&&e.target.value!==''||e.target.getAttribute('aria-invalid')==='true')fieldErr(k,RULES[k](e.target.value))});
+  $('#f-'+k).addEventListener('input',e=>{if(e.target.getAttribute('aria-invalid')==='true')fieldErr(k,RULES[k](e.target.value))})});
+FORM.addEventListener('submit',e=>{
+  e.preventDefault();if(!E)return;
+  const keys=E.mode==='waitlist'?['name','email']:F;let first=null;
+  keys.forEach(k=>{const m=RULES[k]($('#f-'+k).value);fieldErr(k,m);if(m&&!first)first=k});
+  if(!$('#f-ok').checked){fieldErr('ok','Please confirm to continue.');first=first||'ok'}else fieldErr('ok','');
+  if(first){$('#f-'+first).focus();return}
+  const v={};F.forEach(k=>v[k]=$('#f-'+k).value.trim());v.phone=v.phone.replace(/[\s-]/g,'');
+  const {mode,c,rec}=E;
+  if(mode!=='fix'&&recOf(c.id)){toast(`You already have a record for ${c.id}.`,'err');return}
+  if(mode==='enroll'&&left(c)<=0){toast(`${c.id} just filled up. Join the waitlist instead.`,'err');return}
+  if(mode==='fix'){Object.assign(rec,v,{status:'processing',stage:1,note:'',updated:Date.now()});toast(`${rec.ref} resubmitted. Verifying your student ID…`,'info')}
+  else{
+    const r={ref:'ENR-27-'+String(S.seq++).padStart(5,'0'),courseId:c.id,...v,at:Date.now(),updated:Date.now(),mods:[false,false,false,false],
+      status:mode==='waitlist'?'waitlist':'processing',stage:mode==='waitlist'?0:1,pos:mode==='waitlist'?2+S.records.filter(x=>x.status==='waitlist').length:undefined};
+    if(mode==='waitlist'){r.sid=r.sid||'';r.phone=r.phone||''}
+    S.records.unshift(r);
+    toast(mode==='waitlist'?`You are #${r.pos} on the ${c.id} waitlist. Reference ${r.ref}.`:`Application ${r.ref} submitted. Verifying your student ID…`);
+    if(mode==='enroll'&&committed()>S.budget)setTimeout(()=>toast(`This puts you ${(committed()-S.budget).toFixed(1)} hrs over your weekly budget.`,'info',5000),500);
   }
+  S.profile={name:v.name,email:v.email,sid:v.sid||S.profile.sid,phone:v.phone||S.profile.phone};
+  save();E=null;$('#enr').close();renderAll();
+  S.records.forEach(schedule);
+  sm($('#my-learning'));
+});
 
-  function isValidState(candidate) {
-    if (!candidate || typeof candidate !== 'object' || candidate.version !== 1) return false;
-    if (!candidate.enrollments || typeof candidate.enrollments !== 'object' || !Array.isArray(candidate.goals)) return false;
-    const enrollmentsOk = Object.entries(candidate.enrollments).every(([id, record]) => {
-      const course = COURSE_MAP.get(id);
-      return (
-        course &&
-        record &&
-        (record.status === 'verifying' || record.status === 'confirmed') &&
-        typeof record.holdRef === 'string' &&
-        typeof record.enrolledAt === 'string' &&
-        Array.isArray(record.modulesDone) &&
-        record.modulesDone.length === course.modules.length &&
-        record.modulesDone.every((flag) => typeof flag === 'boolean')
-      );
-    });
-    const goalsOk = candidate.goals.every(
-      (goal) =>
-        goal &&
-        typeof goal.id === 'string' &&
-        typeof goal.title === 'string' &&
-        CATEGORIES.includes(goal.category) &&
-        Number.isFinite(goal.hours) &&
-        typeof goal.done === 'boolean',
-    );
-    return enrollmentsOk && goalsOk;
+/* ---------- Verification simulation ---------- */
+const running=new Set();
+function schedule(r){
+  if(r.status!=='processing'||running.has(r.ref))return;running.add(r.ref);
+  const tickOnce=()=>setTimeout(()=>{
+    const y=get(r.ref);if(!y||y.status!=='processing'){running.delete(r.ref);return}
+    y.stage++;y.updated=Date.now();
+    if(y.stage>=3){y.stage=3;y.status='confirmed';running.delete(r.ref);toast(`${y.ref} verified. Your seat in ${y.courseId} is confirmed.`)}
+    else toast(`${y.ref}: student ID verified. Locking your seat…`,'info');
+    save();renderAll();if(y.status==='processing')tickOnce()},2200);
+  tickOnce();
+}
+
+/* ---------- My Learning records ---------- */
+let TAB='all',RQ='';
+const STEPS=['Received','ID check','Seat locked','Confirmed'];
+const LBL={confirmed:['Verified · confirmed','ok'],processing:['Verifying','proc'],action:['Action needed','action'],waitlist:['Waitlisted','full']};
+function recHTML(r){
+  const c=byId(r.courseId),[sl,sc]=LBL[r.status],done=r.mods.filter(Boolean).length,pct=Math.round(done/4*100);
+  const steps=r.status==='waitlist'?'':`<ol class="steps" aria-label="Verification progress">${STEPS.map((s,i)=>{
+    const k=r.status==='confirmed'||i<r.stage?'done':i===r.stage?(r.status==='action'?'bad':'now'):'';return`<li class="${k}">${s}</li>`}).join('')}</ol>`;
+  let body='';
+  if(r.status==='confirmed')body=`<div class="meter" style="margin:0" role="progressbar" aria-label="${esc(c.title)} progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
+    <fieldset class="mods" style="border:0;padding:0;margin:0"><legend class="sr">Modules for ${esc(c.title)}</legend>${c.weeks.map((w,i)=>`<label for="m-${r.ref}-${i}"><input type="checkbox" id="m-${r.ref}-${i}" data-mod="${r.ref}" data-i="${i}" ${r.mods[i]?'checked':''}><span class="w">Module ${i+1}</span><span class="${r.mods[i]?'done':''}">${esc(w.t)}</span></label>`).join('')}</fieldset>`;
+  else if(r.status==='processing')body=`<div class="skel" aria-hidden="true"><i></i><i></i><i></i></div><p class="muted small" role="status">Checking ${esc(r.sid)} against your college directory…</p>`;
+  else if(r.status==='action')body=`<div class="note" role="alert">${ic('alert')}<span>${esc(r.note||'We need to re-check your details.')}</span></div><div><button type="button" class="btn btn-primary sm" data-act="fix" data-ref="${r.ref}">Fix details</button></div>`;
+  else body=`<div class="note">${ic('alert')}<span>You are #${r.pos} on the waitlist. We will email ${esc(r.email)} if a seat opens.</span></div>`;
+  return`<li class="card lift rec"><div class="row between wrap-r gap"><button type="button" class="ref" data-act="copy" data-ref="${r.ref}" aria-label="Copy reference ${r.ref}">${r.ref} ${ic('copy')}</button><span class="status ${sc}">${sl}</span></div>
+  <div class="row between top gap"><div class="field" style="gap:6px"><span class="muted small">${c.id} · Starts ${esc(c.start)} · Mentor ${esc(c.m.name)}</span><h3>${esc(c.title)}</h3></div>${r.status==='confirmed'?`<span class="pct">${pct}%</span>`:''}</div>
+  ${steps}${body}
+  <div class="rfoot"><span>${esc(r.name)} · applied ${fmt(r.at)} · updated ${fmt(r.updated)}</span><button type="button" class="link mute" data-act="drop" data-ref="${r.ref}">${r.status==='waitlist'?'Leave waitlist':'Drop Track'}</button></div></li>`}
+function renderRecords(){
+  const q=RQ.trim().toLowerCase();
+  const list=S.records.filter(r=>(TAB==='all'||r.status===TAB)&&(!q||[r.ref,r.name,r.courseId,byId(r.courseId).title,byId(r.courseId).m.name].some(f=>f.toLowerCase().includes(q))));
+  const cnt=k=>k==='all'?S.records.length:S.records.filter(r=>r.status===k).length;
+  keepFocus(()=>{
+    $('#rec-tabs').innerHTML=[['all','All'],['confirmed','Verified'],['processing','Verifying'],['action','Action needed'],['waitlist','Waitlisted']].map(([k,l])=>`<button type="button" id="tab-${k}" data-act="tab" data-v="${k}" aria-pressed="${TAB===k}">${l} (${cnt(k)})</button>`).join('');
+    $('#records').innerHTML=list.length?list.map(recHTML).join(''):
+      `<li class="empty" style="grid-column:1/-1">${S.records.length?`<p>No records match.</p><p class="muted small">Check the spelling, or try another status tab.</p><button type="button" class="link" data-act="rec-clear">Clear search and filters</button>`
+      :`<p>You have not joined a track yet.</p><p class="muted small">Pick one from Degree Streams. It will appear here with verification status and a module checklist.</p><a href="#streams" class="link">Go to Degree Streams</a>`}</li>`});
+  $('#ml-count').textContent=`${active().length} ${active().length===1?'track':'tracks'} active`;
+}
+function renderAll(){
+  $$('[data-count]').forEach(e=>e.textContent=active().length);
+  renderPlanner();renderRecords();renderEx2();
+}
+function renderEx2(){keepFocus(()=>{const q=$('#sq');const pos=q&&document.activeElement===q?q.selectionStart:null;renderEx();if(pos!==null){const n=$('#sq');if(n){n.focus();n.setSelectionRange(pos,pos)}}})}
+
+/* ---------- Events ---------- */
+const recSearch=$('#rec-q');
+recSearch.addEventListener('input',()=>{RQ=recSearch.value;renderRecords()});
+document.addEventListener('input',e=>{if(e.target.id==='sq'){X.q=e.target.value;renderRes()}});
+document.addEventListener('change',e=>{
+  const t=e.target;if(!t.dataset||!t.dataset.mod)return;
+  const r=get(t.dataset.mod);if(!r)return;
+  r.mods[Number(t.dataset.i)]=t.checked;r.updated=Date.now();save();renderRecords();
+  const n=r.mods.filter(Boolean).length;
+  toast(n===4?`${r.courseId} complete. Well done!`:`Module ${Number(t.dataset.i)+1} ${t.checked?'completed':'reopened'} (${n} of 4 done).`)});
+document.addEventListener('click',async e=>{
+  const el=e.target.closest('[data-act]');if(!el)return;
+  const a=el.dataset.act,id=el.dataset.id,ref=el.dataset.ref;
+  switch(a){
+    case'step':stepHours(Number(el.dataset.d));break;
+    case'ba':tween(el.dataset.v==='before'?100:0);break;
+    case'deg':X.deg=id;X.sec=null;X.q='';X.st='';renderEx();{const h=$('#h-sec');if(h){h.focus({preventScroll:true});sm(h)}}break;
+    case'sec':X.sec=id;X.q='';X.st='';renderEx();{const h=$('#h-trk');if(h){h.focus({preventScroll:true});sm(h)}}break;
+    case'deg-clear':X.deg=X.sec=null;X.q=X.st='';renderEx();break;
+    case'sec-clear':X.sec=null;X.q=X.st='';renderEx();break;
+    case'st':X.st=el.dataset.v;renderRes();break;
+    case'clear':X.q='';X.st='';{const q=$('#sq');if(q)q.value=''}renderRes();break;
+    case'inspect':openSyllabus(id);break;
+    case'enroll':{const c=byId(id);$('#syl').open&&$('#syl').close();openForm(left(c)<=0?'waitlist':'enroll',c);break}
+    case'fix':{const r=get(ref);if(r)openForm('fix',byId(r.courseId),r);break}
+    case'close-dlg':{const d=el.closest('dialog');if(d)d.close();E=null;break}
+    case'copy':{const ok=await copy(ref);toast(ok?`Copied ${ref} to clipboard.`:'Copy failed. Select the ID and copy it manually.',ok?'ok':'err');break}
+    case'tab':TAB=el.dataset.v;renderRecords();break;
+    case'rec-clear':TAB='all';RQ='';recSearch.value='';renderRecords();break;
+    case'drop':{const r=get(ref);if(!r)break;S.records=S.records.filter(x=>x.ref!==ref);save();renderAll();
+      toast(r.status==='waitlist'?`Left the ${r.courseId} waitlist.`:`Dropped ${r.courseId}. Your seat was released.`,'info');break}
+    case'menu-close':menu(false);break;
+    case'reset-ask':show($('#rst'));break;
+    case'reset-do':running.clear();S=seedState();save();TAB='all';RQ='';recSearch.value='';X.deg=X.sec=null;X.q=X.st='';
+      pin.value=S.budget;showHoursErr('');$('#rst').close();renderAll();S.records.forEach(schedule);toast('Demo data restored. 4 sample records loaded.','info');break;
   }
-
-  function loadState() {
-    try {
-      const raw = storage ? storage.getItem(STORAGE_KEY) : null;
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (isValidState(parsed)) return { state: parsed, seeded: false };
-      }
-    } catch (error) {
-      /* corrupt JSON: fall through to the seed */
-    }
-    return { state: createSeed(), seeded: true };
-  }
-
-  function saveState() {
-    try {
-      if (storage) storage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (error) {
-      /* quota exceeded or blocked: keep running in memory */
-    }
-  }
-
-  const loaded = loadState();
-  let state = loaded.state;
-  if (loaded.seeded) saveState();
-
-  const ui = {
-    query: '',
-    filter: ALL,
-    syllabusId: null,
-    loading: true,
-  };
-  const verificationTimers = new Map();
-
-  /* ------------------------------------------------------------------------
-     Derived data
-     ------------------------------------------------------------------------ */
-  const seatsLeft = (id) => {
-    const course = COURSE_MAP.get(id);
-    return course ? course.seatsLeft - (state.enrollments[id] ? 1 : 0) : 0;
-  };
-
-  function courseStatus(id) {
-    const record = state.enrollments[id];
-    if (record) return record.status === 'verifying' ? 'Verifying' : 'Enrolled';
-    const left = seatsLeft(id);
-    if (left <= 0) return 'Full';
-    return left <= FILLING_FAST_AT ? 'Filling Fast' : 'Open';
-  }
-
-  function visibleCourses() {
-    const q = ui.query.trim().toLowerCase();
-    return COURSES.filter((course) => {
-      if (ui.filter !== ALL && course.category !== ui.filter) return false;
-      if (!q) return true;
-      return [course.title, course.instructor, course.id, course.category].some((value) => value.toLowerCase().includes(q));
-    });
-  }
-
-  const enrolledIds = () => Object.keys(state.enrollments);
-  const enrolledHours = () => enrolledIds().reduce((sum, id) => sum + COURSE_MAP.get(id).hours, 0);
-  const committedHours = () => enrolledHours() + state.goals.reduce((sum, goal) => sum + goal.hours, 0);
-
-  /* ------------------------------------------------------------------------
-     Element refs
-     ------------------------------------------------------------------------ */
-  const els = {
-    searchInput: $('#track-search'),
-    searchClear: $('#search-clear'),
-    searchForm: $('#search-form'),
-    filters: $('#filters'),
-    resultCount: $('#result-count'),
-    catalogGrid: $('#catalog-grid'),
-    ledgerBody: $('#ledger-body'),
-    learningPanel: $('#my-learning'),
-    learningBody: $('#learning-body'),
-    committed: $('#committed-hours'),
-    statTracks: $('#stat-tracks'),
-    statHours: $('#stat-hours'),
-    statEnrolledHours: $('#stat-enrolled-hours'),
-    statEnrolledCount: $('#stat-enrolled-count'),
-    statProgress: $('#stat-progress'),
-    statProgressFill: $('#stat-progress-fill'),
-    compareAfter: $('#compare-after-body'),
-    syllabusDialog: $('#syllabus-dialog'),
-    syllabusEyebrow: $('#syllabus-eyebrow'),
-    syllabusTitle: $('#syllabus-title'),
-    syllabusBody: $('#syllabus-body'),
-    syllabusFoot: $('#syllabus-foot'),
-    goalDialog: $('#goal-dialog'),
-    goalForm: $('#goal-form'),
-    goalSubmit: $('#goal-submit'),
-    toastRoot: $('#toast-root'),
-    drawerRoot: $('#drawer-root'),
-    drawer: $('#drawer'),
-    menuBtn: $('#menu-btn'),
-    drawerClose: $('#drawer-close'),
-  };
-
-  /* ------------------------------------------------------------------------
-     Toasts (top-right)
-     ------------------------------------------------------------------------ */
-  const TOAST_ICONS = { success: 'checkCircle', info: 'info', error: 'alert' };
-  const supportsPopover = typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function';
-
-  /** Re-open the popover so toasts always sit above any open modal <dialog>. */
-  function raiseToastLayer() {
-    if (!supportsPopover) return;
-    try {
-      if (els.toastRoot.matches(':popover-open')) els.toastRoot.hidePopover();
-      els.toastRoot.showPopover();
-    } catch (error) {
-      /* popover unsupported or detached: toasts still render in normal flow */
-    }
-  }
-
-  function dismissToast(node) {
-    if (!node || node.dataset.leaving) return;
-    node.dataset.leaving = '1';
-    node.classList.add('is-leaving');
-    window.setTimeout(() => {
-      node.remove();
-      if (supportsPopover && !els.toastRoot.children.length && els.toastRoot.matches(':popover-open')) {
-        try {
-          els.toastRoot.hidePopover();
-        } catch (error) {
-          /* ignore */
-        }
-      }
-    }, prefersReducedMotion() ? 0 : 240);
-  }
-
-  function toast(type, title, message = '', duration = 4200) {
-    const node = document.createElement('div');
-    node.className = `toast toast-${type}`;
-    node.innerHTML = `
-      <span class="toast-icon">${icon(TOAST_ICONS[type] || 'info')}</span>
-      <div class="toast-body">
-        <p class="toast-title">${escapeHtml(title)}</p>
-        ${message ? `<p class="toast-msg">${escapeHtml(message)}</p>` : ''}
-      </div>
-      <button type="button" class="toast-close" aria-label="Dismiss notification">${icon('x')}</button>`;
-
-    let timer = window.setTimeout(() => dismissToast(node), duration);
-    node.addEventListener('mouseenter', () => window.clearTimeout(timer));
-    node.addEventListener('mouseleave', () => {
-      timer = window.setTimeout(() => dismissToast(node), 1800);
-    });
-    $('.toast-close', node).addEventListener('click', () => {
-      window.clearTimeout(timer);
-      dismissToast(node);
-    });
-
-    els.toastRoot.appendChild(node);
-    const live = $$('.toast', els.toastRoot).filter((item) => !item.dataset.leaving);
-    if (live.length > 4) dismissToast(live[0]);
-    raiseToastLayer();
-  }
-
-  /* ------------------------------------------------------------------------
-     Clipboard
-     ------------------------------------------------------------------------ */
-  async function copyText(text) {
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(text);
-        return true;
-      }
-    } catch (error) {
-      /* fall back to execCommand below */
-    }
-    try {
-      const host = $('dialog[open]') || document.body;
-      const area = document.createElement('textarea');
-      area.value = text;
-      area.setAttribute('readonly', '');
-      area.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;';
-      host.appendChild(area);
-      area.select();
-      const ok = document.execCommand('copy');
-      area.remove();
-      return ok;
-    } catch (error) {
-      return false;
-    }
-  }
-
-  async function handleCopy(button) {
-    const text = button.dataset.copy;
-    if (!text) return;
-    const ok = await copyText(text);
-    if (ok) {
-      button.classList.add('is-copied');
-      window.setTimeout(() => button.classList.remove('is-copied'), 1200);
-      toast('success', `Copied ${text}`, 'Paste it anywhere you need the reference.', 2400);
-    } else {
-      toast('error', 'Copy failed', 'Your browser blocked clipboard access. Select the text and copy it manually.');
-    }
-  }
-
-  /* ------------------------------------------------------------------------
-     Rendering
-     ------------------------------------------------------------------------ */
-  function badge(status) {
-    return `<span class="badge badge-${slug(status)}"><span class="dot" aria-hidden="true"></span>${escapeHtml(status)}</span>`;
-  }
-
-  function idChip(id) {
-    return `<button type="button" class="id-chip" data-action="copy" data-copy="${escapeHtml(id)}" aria-label="Copy course ID ${escapeHtml(id)}">${escapeHtml(id)}${icon('copy')}</button>`;
-  }
-
-  function enrollButton(course, focusKey) {
-    const record = state.enrollments[course.id];
-    if (record && record.status === 'verifying') {
-      return `<button type="button" class="btn btn-primary is-busy" aria-disabled="true" aria-busy="true" data-focus-key="${focusKey}"><span class="spinner" aria-hidden="true"></span>Verifying…</button>`;
-    }
-    if (record) {
-      return `<button type="button" class="btn btn-enrolled" data-action="toggle-enroll" data-id="${course.id}" data-focus-key="${focusKey}" aria-pressed="true" title="Click to unenroll">${icon('check')}Enrolled</button>`;
-    }
-    if (seatsLeft(course.id) <= 0) {
-      return `<button type="button" class="btn btn-primary" disabled>Cohort full</button>`;
-    }
-    return `<button type="button" class="btn btn-primary" data-action="toggle-enroll" data-id="${course.id}" data-focus-key="${focusKey}" aria-pressed="false">Enroll in Track</button>`;
-  }
-
-  function renderCard(course) {
-    const left = seatsLeft(course.id);
-    const fill = ((course.seatsTotal - left) / course.seatsTotal) * 100;
-    const enrolled = Boolean(state.enrollments[course.id]);
-    return `
-      <article class="card glass${enrolled ? ' is-enrolled' : ''}" aria-labelledby="${course.id}-title">
-        <div class="card-top">
-          <div class="card-meta">
-            ${idChip(course.id)}
-            <span class="cat">${escapeHtml(course.category)}</span>
-            ${badge(courseStatus(course.id))}
-          </div>
-          <div>
-            <h3 class="card-title" id="${course.id}-title">${escapeHtml(course.title)}</h3>
-            <p class="card-sub">${escapeHtml(course.instructor)} · Updated ${escapeHtml(course.updated)}</p>
-          </div>
-        </div>
-        <dl class="card-stats">
-          <div>
-            <dt>${icon('clock')}Duration</dt>
-            <dd>${fmtHours(course.hours)} hrs</dd>
-          </div>
-          <div>
-            <dt>${icon('users')}Seats left</dt>
-            <dd>
-              <span>${left}<span class="muted">/${course.seatsTotal}</span></span>
-              <span class="meter" aria-hidden="true"><span style="width:${fill.toFixed(1)}%"></span></span>
-            </dd>
-          </div>
-        </dl>
-        <div class="card-actions">
-          <button type="button" class="btn btn-outline" data-action="preview" data-id="${course.id}" data-focus-key="preview-${course.id}">Preview Syllabus</button>
-          ${enrollButton(course, `enroll-${course.id}`)}
-        </div>
-      </article>`;
-  }
-
-  function renderSkeletonCards() {
-    return Array.from({ length: 4 }, () => `
-      <div class="sk-card glass" aria-hidden="true">
-        <span class="skeleton sk-line sk-w-50"></span>
-        <span class="skeleton sk-line lg sk-w-90"></span>
-        <span class="skeleton sk-line lg sk-w-70"></span>
-        <span class="skeleton sk-line sk-w-50"></span>
-        <span class="skeleton sk-line sk-w-90" style="margin-top:auto"></span>
-      </div>`).join('');
-  }
-
-  function renderControlBar(shown) {
-    els.filters.innerHTML = [ALL, ...CATEGORIES]
-      .map(
-        (name) =>
-          `<button type="button" class="chip" data-action="filter" data-filter="${escapeHtml(name)}" data-focus-key="filter-${slug(name)}" aria-pressed="${name === ui.filter}">${escapeHtml(name)}</button>`,
-      )
-      .join('');
-    els.resultCount.innerHTML = ui.loading
-      ? 'Loading tracks…'
-      : `Showing <strong>${shown}</strong> of ${COURSES.length} tracks`;
-  }
-
-  function renderCatalog() {
-    els.catalogGrid.setAttribute('aria-busy', String(ui.loading));
-    if (ui.loading) {
-      els.catalogGrid.innerHTML = renderSkeletonCards();
-      renderControlBar(0);
-      return;
-    }
-    const list = visibleCourses();
-    renderControlBar(list.length);
-    if (list.length === 0) {
-      const q = ui.query.trim();
-      els.catalogGrid.innerHTML = `
-        <div class="empty glass">
-          <p class="empty-title">${q ? `No tracks match “${escapeHtml(q)}”` : 'No tracks in this category'}</p>
-          <p class="empty-text">Try a broader term, a course ID like CRS-312, or reset the category filter.</p>
-          <button type="button" class="btn btn-outline" data-action="reset-filters" data-focus-key="reset-filters">Reset filters</button>
-        </div>`;
-      return;
-    }
-    els.catalogGrid.innerHTML = list.map(renderCard).join('');
-  }
-
-  function renderLedger() {
-    els.ledgerBody.innerHTML = COURSES.map((course) => {
-      const left = seatsLeft(course.id);
-      return `
-        <tr>
-          <td class="td-id">${course.id}</td>
-          <td>${escapeHtml(course.title)}</td>
-          <td>${escapeHtml(course.instructor)}</td>
-          <td class="num">${fmtHours(course.hours)}</td>
-          <td class="num">${left}<span class="muted">/${course.seatsTotal}</span></td>
-          <td>${badge(courseStatus(course.id))}</td>
-        </tr>`;
-    }).join('');
-  }
-
-  function renderLearningItemCourse(id, record) {
-    const course = COURSE_MAP.get(id);
-    const verifying = record.status === 'verifying';
-    const done = record.modulesDone.filter(Boolean).length;
-    const pct = (done / record.modulesDone.length) * 100;
-
-    const refLine = verifying
-      ? `<div class="hold-line"><span class="skeleton sk-ref" aria-hidden="true"></span><span>Verifying seat availability…</span></div>`
-      : `<div class="hold-line"><span>Hold ref</span>
-           <button type="button" class="ref-chip" data-action="copy" data-copy="${escapeHtml(record.holdRef)}" aria-label="Copy hold reference ${escapeHtml(record.holdRef)}">${escapeHtml(record.holdRef)}${icon('copy')}</button>
-         </div>
-         <p class="stamp">Enrolled ${fmtDateTime(record.enrolledAt)}${record.verifiedAt ? ` · Verified ${fmtDateTime(record.verifiedAt)}` : ''}</p>`;
-
-    const checks = course.modules
-      .map(
-        (module, index) => `
-        <label class="check">
-          <input type="checkbox" data-change="module" data-id="${id}" data-index="${index}" data-focus-key="mod-${id}-${index}"${record.modulesDone[index] ? ' checked' : ''}${verifying ? ' disabled' : ''}>
-          <span>${escapeHtml(module.title)}</span>
-        </label>`,
-      )
-      .join('');
-
-    return `
-      <li class="learn-item">
-        <div class="learn-top">
-          <div class="learn-meta">
-            <div class="learn-meta-row">
-              ${idChip(id)}
-              <span class="learn-hours">${fmtHours(course.hours)} hrs</span>
-              ${badge(verifying ? 'Verifying' : 'Enrolled')}
-            </div>
-            <p class="learn-title">${escapeHtml(course.title)}</p>
-          </div>
-          <button type="button" class="icon-btn sm" data-action="unenroll" data-id="${id}" data-focus-key="unenroll-${id}">
-            ${icon('x')}<span class="sr-only">Unenroll from ${escapeHtml(course.title)}</span>
-          </button>
-        </div>
-        ${refLine}
-        <div class="learn-progress">
-          <div class="progress thin" role="progressbar" aria-label="${escapeHtml(course.title)} progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}">
-            <div class="progress-fill" style="width:${pct}%"></div>
-          </div>
-          <span>${done}/${record.modulesDone.length}</span>
-        </div>
-        <div class="checks">${checks}</div>
-      </li>`;
-  }
-
-  function renderLearningItemGoal(goal) {
-    return `
-      <li class="learn-item">
-        <div class="learn-top">
-          <div class="learn-meta">
-            <span class="learn-sub">Custom goal · ${escapeHtml(goal.category)} · ${fmtGoalHours(goal.hours)} hrs</span>
-            <label class="check">
-              <input type="checkbox" data-change="goal" data-id="${escapeHtml(goal.id)}" data-focus-key="goal-${escapeHtml(goal.id)}"${goal.done ? ' checked' : ''}>
-              <span>${escapeHtml(goal.title)}</span>
-            </label>
-            ${goal.createdAt ? `<p class="stamp">Added ${fmtDateTime(goal.createdAt)}</p>` : ''}
-          </div>
-          <button type="button" class="icon-btn sm" data-action="remove-goal" data-id="${escapeHtml(goal.id)}" data-focus-key="remove-goal-${escapeHtml(goal.id)}">
-            ${icon('x')}<span class="sr-only">Remove goal ${escapeHtml(goal.title)}</span>
-          </button>
-        </div>
-      </li>`;
-  }
-
-  function renderLearning() {
-    els.committed.textContent = fmtHours(committedHours());
-    els.learningBody.setAttribute('aria-busy', String(ui.loading));
-
-    if (ui.loading) {
-      els.learningBody.innerHTML = `
-        <div class="learn-item" aria-hidden="true">
-          <span class="skeleton sk-line sk-w-30"></span>
-          <span class="skeleton sk-line lg sk-w-90"></span>
-          <span class="skeleton sk-line sk-w-70"></span>
-          <span class="skeleton sk-line sk-w-50"></span>
-        </div>`;
-      return;
-    }
-
-    const courseRows = enrolledIds()
-      .sort((a, b) => new Date(state.enrollments[b].enrolledAt) - new Date(state.enrollments[a].enrolledAt))
-      .map((id) => renderLearningItemCourse(id, state.enrollments[id]));
-    const goalRows = [...state.goals]
-      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
-      .map(renderLearningItemGoal);
-
-    if (courseRows.length + goalRows.length === 0) {
-      els.learningBody.innerHTML = `
-        <div class="learning-empty">
-          <span class="empty-icon">${icon('book')}</span>
-          <p class="empty-title">Your queue is empty</p>
-          <p class="empty-text">Enroll in a track from the catalog, or add a goal you are working toward on your own.</p>
-        </div>`;
-      return;
-    }
-    els.learningBody.innerHTML = `<ul class="learn-list">${[...courseRows, ...goalRows].join('')}</ul>`;
-  }
-
-  function renderHero() {
-    const hours = enrolledHours();
-    const count = enrolledIds().length;
-    const share = TOTAL_HOURS > 0 ? Math.min(100, (hours / TOTAL_HOURS) * 100) : 0;
-    els.statTracks.textContent = String(COURSES.length);
-    els.statHours.textContent = fmtHours(TOTAL_HOURS);
-    els.statEnrolledHours.textContent = fmtHours(hours);
-    els.statEnrolledCount.textContent = `${count} ${count === 1 ? 'track' : 'tracks'}`;
-    els.statProgress.setAttribute('aria-valuenow', String(Math.round(share)));
-    els.statProgressFill.style.width = `${share}%`;
-  }
-
-  let lastBadgeCount = null;
-  function renderBadges() {
-    const total = enrolledIds().length + state.goals.length;
-    $$('[data-count]').forEach((node) => {
-      node.textContent = String(total);
-    });
-    if (lastBadgeCount !== null && lastBadgeCount !== total) {
-      $$('.count-badge').forEach((node) => {
-        node.classList.remove('bump');
-        void node.offsetWidth;
-        node.classList.add('bump');
-      });
-    }
-    lastBadgeCount = total;
-  }
-
-  function renderCompareAfter() {
-    const ids = enrolledIds();
-    const rows = [];
-    ids.forEach((id) => {
-      const record = state.enrollments[id];
-      const course = COURSE_MAP.get(id);
-      const done = record.modulesDone.filter(Boolean).length;
-      const pct = (done / record.modulesDone.length) * 100;
-      rows.push(`
-        <div class="queue-row">
-          <div class="queue-row-top"><span>${escapeHtml(course.title)}</span><span>${record.status === 'verifying' ? 'Verifying seat…' : `${done}/${record.modulesDone.length} modules`}</span></div>
-          <div class="progress thin"><div class="progress-fill" style="width:${pct}%"></div></div>
-        </div>`);
-    });
-    state.goals.forEach((goal) => {
-      rows.push(`
-        <div class="queue-row">
-          <div class="queue-row-top"><span>${escapeHtml(goal.title)}</span><span>${goal.done ? 'Done' : `${fmtGoalHours(goal.hours)} hrs`}</span></div>
-          <div class="progress thin"><div class="progress-fill" style="width:${goal.done ? 100 : 0}%"></div></div>
-        </div>`);
-    });
-    const shown = rows.slice(0, 4).join('');
-    const extra = rows.length > 4 ? `<p class="queue-note">+ ${rows.length - 4} more in My Learning</p>` : '';
-    els.compareAfter.innerHTML = rows.length
-      ? `<div class="queue-mini">
-           <div class="queue-mini-head"><span class="muted">Committed this cohort</span><strong>${fmtHours(committedHours())} hrs</strong></div>
-           ${shown}${extra}
-           <p class="queue-note">Cohort starts Jan 12, 2027.</p>
-         </div>`
-      : `<div class="queue-mini"><p class="queue-note">Nothing queued yet. Enroll in a track and it shows up here with hours and progress.</p></div>`;
-  }
-
-  function renderSyllabus() {
-    const course = COURSE_MAP.get(ui.syllabusId);
-    if (!course) return;
-    const record = state.enrollments[course.id];
-    const left = seatsLeft(course.id);
-    const verifying = record && record.status === 'verifying';
-    const full = left <= 0 && !record;
-
-    els.syllabusEyebrow.textContent = `${course.id} · ${course.category}`;
-    els.syllabusTitle.textContent = course.title;
-    els.syllabusBody.innerHTML = `
-      <div class="syllabus">
-        <p class="syllabus-summary">${escapeHtml(course.summary)}</p>
-        <p class="syllabus-meta">Led by <strong>${escapeHtml(course.instructor)}</strong> · ${fmtHours(course.hours)} hrs total · Updated ${escapeHtml(course.updated)}</p>
-        <ol class="modules">
-          ${course.modules
-            .map(
-              (module, index) => `
-            <li>
-              <span class="mod-no">M${index + 1}</span>
-              <div class="mod-text"><p>${escapeHtml(module.title)}</p><p>${escapeHtml(module.detail)}</p></div>
-              <span class="mod-hours">${module.hours} hrs</span>
-            </li>`,
-            )
-            .join('')}
-        </ol>
-      </div>`;
-
-    let action;
-    if (verifying) action = `<button type="button" class="btn btn-primary is-busy" aria-disabled="true" aria-busy="true" data-focus-key="dlg-enroll"><span class="spinner" aria-hidden="true"></span>Verifying…</button>`;
-    else if (record) action = `<button type="button" class="btn btn-outline" data-action="toggle-enroll" data-id="${course.id}" data-focus-key="dlg-enroll">Unenroll</button>`;
-    else if (full) action = `<button type="button" class="btn btn-primary" disabled>Cohort full</button>`;
-    else action = `<button type="button" class="btn btn-primary" data-action="toggle-enroll" data-id="${course.id}" data-focus-key="dlg-enroll">Enroll in Track</button>`;
-
-    els.syllabusFoot.innerHTML = `
-      <span class="seats">${left} of ${course.seatsTotal} seats left</span>
-      <button type="button" class="btn btn-outline" data-action="close-dialog">Close</button>
-      ${action}`;
-  }
-
-  /** Run a render function and put keyboard focus back on the same logical control afterwards. */
-  function preserveFocus(render) {
-    const active = document.activeElement;
-    const focusKey = active && active.dataset ? active.dataset.focusKey : null;
-    render();
-    if (focusKey && (!active || !active.isConnected)) {
-      const next = document.querySelector(`[data-focus-key="${cssEscape(focusKey)}"]`);
-      if (next && !next.disabled) {
-        next.focus({ preventScroll: true });
-      } else if (focusKey.startsWith('unenroll-') || focusKey.startsWith('remove-goal-')) {
-        els.learningPanel.focus({ preventScroll: true });
-      }
-    }
-  }
-
-  /** Re-render everything that depends on state. */
-  function renderAll() {
-    preserveFocus(() => {
-      renderHero();
-      renderBadges();
-      renderCatalog();
-      renderLedger();
-      renderLearning();
-      renderCompareAfter();
-      if (ui.syllabusId && els.syllabusDialog.open) renderSyllabus();
-    });
-  }
-
-  /* ------------------------------------------------------------------------
-     Enrollment workflow (with verification simulation)
-     ------------------------------------------------------------------------ */
-  function scheduleVerification(id, delay) {
-    window.clearTimeout(verificationTimers.get(id));
-    const timer = window.setTimeout(() => {
-      verificationTimers.delete(id);
-      const record = state.enrollments[id];
-      if (!record || record.status !== 'verifying') return;
-      record.status = 'confirmed';
-      record.verifiedAt = new Date().toISOString();
-      saveState();
-      renderAll();
-      toast('success', `Seat confirmed for ${id}`, `${COURSE_MAP.get(id).title} · hold ref ${record.holdRef}`);
-    }, delay);
-    verificationTimers.set(id, timer);
-  }
-
-  function resumeVerifications(firstLoad) {
-    enrolledIds().forEach((id) => {
-      if (state.enrollments[id].status === 'verifying') {
-        scheduleVerification(id, firstLoad ? 2800 : 1200);
-      }
-    });
-  }
-
-  function enroll(id) {
-    const course = COURSE_MAP.get(id);
-    if (!course || state.enrollments[id]) return;
-    if (seatsLeft(id) <= 0) {
-      toast('error', 'Cohort full', `${id} has no seats left. Try another track.`);
-      return;
-    }
-    state.enrollments[id] = {
-      status: 'verifying',
-      holdRef: makeHoldRef(),
-      enrolledAt: new Date().toISOString(),
-      verifiedAt: null,
-      modulesDone: course.modules.map(() => false),
-    };
-    saveState();
-    renderAll();
-    toast('info', `Enrolled in ${id}`, 'Verifying seat availability…', 2600);
-    scheduleVerification(id, 1500 + Math.round(Math.random() * 900));
-  }
-
-  function unenroll(id) {
-    const course = COURSE_MAP.get(id);
-    if (!course || !state.enrollments[id]) return;
-    window.clearTimeout(verificationTimers.get(id));
-    verificationTimers.delete(id);
-    delete state.enrollments[id];
-    saveState();
-    renderAll();
-    toast('info', `Unenrolled from ${id}`, 'Your seat has been released.');
-  }
-
-  function toggleEnroll(id) {
-    if (state.enrollments[id]) unenroll(id);
-    else enroll(id);
-  }
-
-  /* ------------------------------------------------------------------------
-     Dialogs
-     ------------------------------------------------------------------------ */
-  function openSyllabus(id) {
-    if (!COURSE_MAP.has(id)) return;
-    ui.syllabusId = id;
-    renderSyllabus();
-    if (!els.syllabusDialog.open) els.syllabusDialog.showModal();
-  }
-
-  function closeDialogs() {
-    $$('dialog[open]').forEach((dialog) => dialog.close());
-  }
-
-  els.syllabusDialog.addEventListener('close', () => {
-    ui.syllabusId = null;
-  });
-  [els.syllabusDialog, els.goalDialog].forEach((dialog) => {
-    dialog.addEventListener('click', (event) => {
-      if (event.target === dialog) dialog.close();
-    });
-  });
-
-  /* ------------------------------------------------------------------------
-     Goal form: validation + submit simulation
-     ------------------------------------------------------------------------ */
-  const goalFields = {
-    title: $('#goal-title'),
-    category: $('#goal-category'),
-    hours: $('#goal-hours'),
-  };
-  const goalMessages = {
-    title: $('#goal-title-msg'),
-    category: $('#goal-category-msg'),
-    hours: $('#goal-hours-msg'),
-  };
-  const goalTouched = { title: false, category: false, hours: false };
-  let goalSubmitting = false;
-
-  function validateGoal() {
-    const errors = {};
-    const title = goalFields.title.value.trim();
-    if (!title) errors.title = 'Give your goal a short title.';
-    else if (title.length < 3) errors.title = 'Use at least 3 characters.';
-    else if (title.length > 80) errors.title = 'Keep it under 80 characters.';
-    else if (state.goals.some((goal) => goal.title.trim().toLowerCase() === title.toLowerCase())) {
-      errors.title = 'You already have a goal with this title.';
-    }
-
-    if (!CATEGORIES.includes(goalFields.category.value)) errors.category = 'Choose a category.';
-
-    const rawHours = goalFields.hours.value.trim();
-    const hours = Number(rawHours);
-    if (rawHours === '') errors.hours = 'Enter target hours.';
-    else if (!Number.isFinite(hours)) errors.hours = 'Hours must be a number.';
-    else if (hours < 1 || hours > 100) errors.hours = 'Target must be between 1 and 100 hours.';
-    else if (Math.round(hours * 2) / 2 !== hours) errors.hours = 'Use half-hour steps, for example 2.5.';
-    return errors;
-  }
-
-  function paintGoalField(key, errors) {
-    const field = goalFields[key];
-    const message = goalMessages[key];
-    let fieldState = 'idle';
-    if (goalTouched[key]) fieldState = errors[key] ? 'error' : 'valid';
-
-    field.setAttribute('aria-invalid', String(fieldState === 'error'));
-    if (fieldState === 'valid') field.dataset.state = 'valid';
-    else delete field.dataset.state;
-
-    message.classList.toggle('is-error', fieldState === 'error');
-    message.classList.toggle('is-valid', fieldState === 'valid');
-    if (fieldState === 'error') message.innerHTML = `${icon('alert')}<span>${escapeHtml(errors[key])}</span>`;
-    else if (fieldState === 'valid') message.innerHTML = `${icon('checkCircle')}<span>Looks good</span>`;
-    else message.textContent = message.dataset.hint || '';
-  }
-
-  function paintGoalForm() {
-    const errors = validateGoal();
-    Object.keys(goalFields).forEach((key) => paintGoalField(key, errors));
-    return errors;
-  }
-
-  function resetGoalForm() {
-    els.goalForm.reset();
-    Object.keys(goalTouched).forEach((key) => {
-      goalTouched[key] = false;
-    });
-    goalSubmitting = false;
-    els.goalSubmit.disabled = false;
-    els.goalSubmit.textContent = 'Add to My Learning';
-    els.goalSubmit.removeAttribute('aria-busy');
-    paintGoalForm();
-  }
-
-  function openGoalDialog() {
-    closeDrawer(false);
-    resetGoalForm();
-    if (!els.goalDialog.open) els.goalDialog.showModal();
-    goalFields.title.focus();
-  }
-
-  Object.entries(goalFields).forEach(([key, field]) => {
-    const eventName = key === 'category' ? 'change' : 'input';
-    field.addEventListener(eventName, () => {
-      goalTouched[key] = true;
-      paintGoalForm();
-    });
-    field.addEventListener('blur', () => {
-      goalTouched[key] = true;
-      paintGoalForm();
-    });
-  });
-
-  els.goalDialog.addEventListener('close', resetGoalForm);
-
-  els.goalForm.addEventListener('submit', (event) => {
-    event.preventDefault();
-    if (goalSubmitting) return;
-    Object.keys(goalTouched).forEach((key) => {
-      goalTouched[key] = true;
-    });
-    const errors = paintGoalForm();
-    const firstInvalid = Object.keys(errors)[0];
-    if (firstInvalid) {
-      goalFields[firstInvalid].focus();
-      toast('error', 'Goal not added', 'Fix the highlighted fields and try again.');
-      return;
-    }
-
-    const goal = {
-      id: makeId('goal'),
-      title: goalFields.title.value.trim(),
-      category: goalFields.category.value,
-      hours: Math.round(Number(goalFields.hours.value) * 10) / 10,
-      done: false,
-      createdAt: new Date().toISOString(),
-    };
-
-    goalSubmitting = true;
-    els.goalSubmit.disabled = true;
-    els.goalSubmit.setAttribute('aria-busy', 'true');
-    els.goalSubmit.innerHTML = '<span class="spinner" aria-hidden="true"></span>Adding…';
-
-    window.setTimeout(() => {
-      if (!goalSubmitting || !els.goalDialog.open) return;
-      state.goals.push(goal);
-      saveState();
-      els.goalDialog.close();
-      renderAll();
-      toast('success', 'Goal added', `${goal.title} · ${fmtGoalHours(goal.hours)} hrs added to My Learning.`);
-    }, 650);
-  });
-
-  /* ------------------------------------------------------------------------
-     Search + filters
-     ------------------------------------------------------------------------ */
-  function updateSearchClear() {
-    els.searchClear.hidden = els.searchInput.value === '';
-  }
-
-  els.searchInput.addEventListener('input', () => {
-    ui.query = els.searchInput.value;
-    updateSearchClear();
-    if (!ui.loading) {
-      renderCatalog();
-    }
-  });
-  els.searchInput.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && els.searchInput.value) {
-      event.preventDefault();
-      clearSearch();
-    }
-  });
-  els.searchForm.addEventListener('submit', (event) => event.preventDefault());
-
-  function clearSearch() {
-    ui.query = '';
-    els.searchInput.value = '';
-    updateSearchClear();
-    renderCatalog();
-    els.searchInput.focus({ preventScroll: true });
-  }
-
-  function focusSearch() {
-    closeDrawer(false);
-    els.searchInput.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
-    els.searchInput.focus({ preventScroll: true });
-  }
-
-  function resetFilters() {
-    ui.query = '';
-    ui.filter = ALL;
-    els.searchInput.value = '';
-    updateSearchClear();
-    renderCatalog();
-  }
-
-  document.addEventListener('keydown', (event) => {
-    if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
-    const target = event.target;
-    const tag = target && target.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (target && target.isContentEditable)) return;
-    if ($('dialog[open]') || els.drawerRoot.classList.contains('is-open')) return;
-    event.preventDefault();
-    focusSearch();
-  });
-
-  /* ------------------------------------------------------------------------
-     Mobile drawer
-     ------------------------------------------------------------------------ */
-  function openDrawer() {
-    els.drawerRoot.removeAttribute('inert');
-    els.drawerRoot.classList.add('is-open');
-    els.menuBtn.setAttribute('aria-expanded', 'true');
-    els.drawerClose.focus({ preventScroll: true });
-  }
-
-  function closeDrawer(returnFocus = true) {
-    if (!els.drawerRoot.classList.contains('is-open')) return;
-    els.drawerRoot.classList.remove('is-open');
-    els.drawerRoot.setAttribute('inert', '');
-    els.menuBtn.setAttribute('aria-expanded', 'false');
-    if (returnFocus && els.menuBtn.offsetParent !== null) els.menuBtn.focus({ preventScroll: true });
-  }
-
-  document.addEventListener('keydown', (event) => {
-    if (!els.drawerRoot.classList.contains('is-open')) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      closeDrawer();
-      return;
-    }
-    if (event.key === 'Tab') {
-      const focusable = $$('a[href], button:not([disabled])', els.drawer);
-      if (!focusable.length) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
-  });
-
-  window.matchMedia('(min-width: 768px)').addEventListener('change', (query) => {
-    if (query.matches) closeDrawer(false);
-  });
-
-  /* ------------------------------------------------------------------------
-     Before / After slider
-     ------------------------------------------------------------------------ */
-  const stage = $('#compare-stage');
-  const handle = $('#compare-handle');
-  const segBefore = $('#seg-before');
-  const segAfter = $('#seg-after');
-  const POS_MIN = 6;
-  const POS_MAX = 94;
-  let comparePos = 50;
-  let snapTimer = 0;
-
-  function setComparePos(value, snap = false) {
-    comparePos = Math.min(POS_MAX, Math.max(POS_MIN, value));
-    if (snap && !prefersReducedMotion()) {
-      stage.classList.add('is-snapping');
-      window.clearTimeout(snapTimer);
-      snapTimer = window.setTimeout(() => stage.classList.remove('is-snapping'), 560);
-    }
-    stage.style.setProperty('--pos', `${comparePos}%`);
-    handle.setAttribute('aria-valuenow', String(Math.round(comparePos)));
-    let text = 'Half before, half after';
-    if (comparePos >= 85) text = 'Showing the before view';
-    else if (comparePos <= 15) text = 'Showing the after view';
-    else if (comparePos > 55) text = 'Mostly before';
-    else if (comparePos < 45) text = 'Mostly after';
-    handle.setAttribute('aria-valuetext', text);
-    segBefore.setAttribute('aria-pressed', String(comparePos >= 85));
-    segAfter.setAttribute('aria-pressed', String(comparePos <= 15));
-  }
-
-  function posFromEvent(event) {
-    const rect = stage.getBoundingClientRect();
-    return rect.width > 0 ? ((event.clientX - rect.left) / rect.width) * 100 : 50;
-  }
-
-  let dragging = false;
-  stage.addEventListener('pointerdown', (event) => {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    dragging = true;
-    stage.classList.add('is-dragging');
-    stage.classList.remove('is-snapping');
-    try {
-      stage.setPointerCapture(event.pointerId);
-    } catch (error) {
-      /* pointer already released */
-    }
-    setComparePos(posFromEvent(event));
-    handle.focus({ preventScroll: true });
-  });
-  stage.addEventListener('pointermove', (event) => {
-    if (dragging) setComparePos(posFromEvent(event));
-  });
-  const endDrag = (event) => {
-    if (!dragging) return;
-    dragging = false;
-    stage.classList.remove('is-dragging');
-    try {
-      stage.releasePointerCapture(event.pointerId);
-    } catch (error) {
-      /* already released */
-    }
-  };
-  stage.addEventListener('pointerup', endDrag);
-  stage.addEventListener('pointercancel', endDrag);
-
-  handle.addEventListener('keydown', (event) => {
-    const step = event.shiftKey ? 10 : 4;
-    let next = null;
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = comparePos - step;
-    else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = comparePos + step;
-    else if (event.key === 'Home') next = POS_MIN;
-    else if (event.key === 'End') next = POS_MAX;
-    if (next === null) return;
-    event.preventDefault();
-    setComparePos(next, true);
-  });
-
-  /* ------------------------------------------------------------------------
-     Cursor beam + scroll progress
-     ------------------------------------------------------------------------ */
-  const heroWrap = $('#top');
-  const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
-  let beamTarget = { x: 0, y: 0 };
-  let beamCurrent = { x: 0, y: 0 };
-  let beamFrame = 0;
-
-  function stepBeam() {
-    beamCurrent.x += (beamTarget.x - beamCurrent.x) * 0.16;
-    beamCurrent.y += (beamTarget.y - beamCurrent.y) * 0.16;
-    heroWrap.style.setProperty('--mx', `${beamCurrent.x.toFixed(1)}px`);
-    heroWrap.style.setProperty('--my', `${beamCurrent.y.toFixed(1)}px`);
-    const close = Math.abs(beamTarget.x - beamCurrent.x) < 0.5 && Math.abs(beamTarget.y - beamCurrent.y) < 0.5;
-    beamFrame = close ? 0 : window.requestAnimationFrame(stepBeam);
-  }
-
-  heroWrap.addEventListener('pointermove', (event) => {
-    if (!finePointer.matches || prefersReducedMotion() || event.pointerType !== 'mouse') return;
-    const rect = heroWrap.getBoundingClientRect();
-    beamTarget = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-    if (!heroWrap.classList.contains('beam-live')) {
-      beamCurrent = { ...beamTarget };
-      heroWrap.classList.add('beam-live');
-    }
-    if (!beamFrame) beamFrame = window.requestAnimationFrame(stepBeam);
-  });
-  heroWrap.addEventListener('pointerleave', () => {
-    heroWrap.classList.remove('beam-live');
-  });
-
-  const progressBar = $('#scroll-progress');
-  let scrollQueued = false;
-  function updateScrollProgress() {
-    scrollQueued = false;
-    const doc = document.documentElement;
-    const max = doc.scrollHeight - window.innerHeight;
-    const ratio = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
-    progressBar.style.transform = `scaleX(${ratio.toFixed(4)})`;
-  }
-  window.addEventListener(
-    'scroll',
-    () => {
-      if (scrollQueued) return;
-      scrollQueued = true;
-      window.requestAnimationFrame(updateScrollProgress);
-    },
-    { passive: true },
-  );
-  window.addEventListener('resize', updateScrollProgress, { passive: true });
-
-  /* ------------------------------------------------------------------------
-     Reset demo data
-     ------------------------------------------------------------------------ */
-  function resetDemo() {
-    verificationTimers.forEach((timer) => window.clearTimeout(timer));
-    verificationTimers.clear();
-    closeDialogs();
-    closeDrawer(false);
-
-    state = createSeed();
-    ui.query = '';
-    ui.filter = ALL;
-    els.searchInput.value = '';
-    updateSearchClear();
-    saveState();
-
-    ui.loading = true;
-    renderAll();
-    window.setTimeout(() => {
-      ui.loading = false;
-      renderAll();
-      resumeVerifications(true);
-      toast('success', 'Demo data reset', 'Restored the 4 sample records.');
-    }, prefersReducedMotion() ? 0 : 500);
-  }
-
-  /* ------------------------------------------------------------------------
-     Global event delegation
-     ------------------------------------------------------------------------ */
-  document.addEventListener('click', (event) => {
-    const target = event.target.closest('[data-action]');
-    if (!target) return;
-    const { action, id } = target.dataset;
-
-    switch (action) {
-      case 'copy':
-        handleCopy(target);
-        break;
-      case 'preview':
-        openSyllabus(id);
-        break;
-      case 'toggle-enroll':
-        toggleEnroll(id);
-        break;
-      case 'unenroll':
-        unenroll(id);
-        break;
-      case 'remove-goal': {
-        const goal = state.goals.find((item) => item.id === id);
-        state.goals = state.goals.filter((item) => item.id !== id);
-        saveState();
-        renderAll();
-        if (goal) toast('info', 'Goal removed', goal.title);
-        break;
-      }
-      case 'filter':
-        ui.filter = target.dataset.filter;
-        preserveFocus(renderCatalog);
-        break;
-      case 'reset-filters':
-        preserveFocus(resetFilters);
-        break;
-      case 'clear-search':
-        clearSearch();
-        break;
-      case 'open-search':
-        focusSearch();
-        break;
-      case 'open-goal':
-        openGoalDialog();
-        break;
-      case 'open-drawer':
-        openDrawer();
-        break;
-      case 'close-drawer':
-        closeDrawer(target.tagName !== 'A');
-        break;
-      case 'close-dialog': {
-        const dialog = target.closest('dialog');
-        if (dialog) dialog.close();
-        break;
-      }
-      case 'compare-snap':
-        setComparePos(Number(target.dataset.pos), true);
-        break;
-      case 'reset-demo':
-        resetDemo();
-        break;
-      default:
-        break;
-    }
-  });
-
-  document.addEventListener('change', (event) => {
-    const input = event.target.closest('[data-change]');
-    if (!input) return;
-    const { id } = input.dataset;
-
-    if (input.dataset.change === 'module') {
-      const record = state.enrollments[id];
-      const index = Number(input.dataset.index);
-      if (!record || record.status !== 'confirmed' || !Number.isInteger(index) || index < 0 || index >= record.modulesDone.length) return;
-      record.modulesDone[index] = input.checked;
-      saveState();
-      renderAll();
-      const done = record.modulesDone.filter(Boolean).length;
-      if (input.checked && done === record.modulesDone.length) {
-        toast('success', 'Track complete', `${COURSE_MAP.get(id).title} — all modules done.`);
-      }
-    } else if (input.dataset.change === 'goal') {
-      const goal = state.goals.find((item) => item.id === id);
-      if (!goal) return;
-      goal.done = input.checked;
-      saveState();
-      renderAll();
-      if (goal.done) toast('success', 'Goal completed', goal.title, 2800);
-    }
-  });
-
-  /* ------------------------------------------------------------------------
-     Boot
-     ------------------------------------------------------------------------ */
-  $$('[data-icon]').forEach((node) => {
-    node.innerHTML = icon(node.dataset.icon);
-  });
-  setComparePos(50);
-  updateSearchClear();
-  updateScrollProgress();
-  renderAll();
-
-  window.setTimeout(() => {
-    ui.loading = false;
-    renderAll();
-    resumeVerifications(loaded.seeded);
-  }, prefersReducedMotion() ? 0 : 650);
+});
+$$('dialog').forEach(d=>{d.addEventListener('close',unlock);d.addEventListener('click',e=>{if(e.target===d)d.close()})});
+
+/* ---------- Init ---------- */
+pin.value=S.budget;showHoursErr('');
+renderAll();
+S.records.forEach(schedule);
 })();

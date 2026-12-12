@@ -1,99 +1,190 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SkillSphere — Explore. Learn. Grow.</title>
-  <meta name="description" content="Discover focused technical tracks, filter by discipline, and build a structured study queue for the Winter 2026 cohort.">
-  <meta name="theme-color" content="#0e1116">
-  <meta name="color-scheme" content="dark">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 4 2.5 8.5 12 13l9.5-4.5L12 4Z' fill='none' stroke='%23d97736' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E">
-
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kenneth — Practical skill cohorts for Indian students</title>
+<meta name="description" content="Mentor-led skill tracks for B.Tech, BCA, MCA, BBA, B.Com and BA students. Explore. Learn. Grow.">
+<meta name="theme-color" content="#0d1110">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script>try{var t=localStorage.getItem('kenneth:theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+<script src="script.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#catalog">Skip to catalog</a>
-  <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></symbol>
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></symbol>
+<symbol id="i-lr" viewBox="0 0 24 24"><path d="m9 7-5 5 5 5M15 7l5 5-5 5"/></symbol>
+</defs></svg>
 
-  <!-- ============ Header ============ -->
-  <header class="site-header glass">
-    <nav class="nav container" aria-label="Primary">
-      <a class="brand" href="#top" aria-label="SkillSphere home">
-        <span class="brand-mark" data-icon="cap" aria-hidden="true"></span>
-        <span class="brand-name">SkillSphere</span>
-      </a>
+<div id="bar" aria-hidden="true"></div>
+<div id="toasts" role="region" aria-label="Notifications" aria-live="polite"></div>
 
-      <ul class="nav-links">
-        <li><a href="#catalog">Explore Catalog</a></li>
-        <li><a href="#categories">Skill Categories</a></li>
-        <li><a href="#my-learning">My Learning <span class="count-badge"><span data-count>0</span><span class="sr-only"> in queue</span></span></a></li>
-        <li><a href="#compare">Before &amp; After</a></li>
-      </ul>
-
-      <div class="nav-actions">
-        <button type="button" class="btn btn-outline btn-search" data-action="open-search">
-          <span data-icon="search" aria-hidden="true"></span>
-          <span>Search</span>
-          <kbd>/</kbd>
-        </button>
-        <button type="button" class="btn btn-primary btn-goal" data-action="open-goal">
-          <span data-icon="plus" aria-hidden="true"></span>
-          Add Custom Goal
-        </button>
-        <button type="button" class="icon-btn menu-btn" id="menu-btn" aria-expanded="false" aria-controls="drawer" data-action="open-drawer">
-          <span data-icon="menu" aria-hidden="true"></span>
-          <span class="sr-only">Open menu</span>
-        </button>
+<header class="nav">
+  <nav class="wrap nav-in" aria-label="Primary">
+    <a href="#top" class="logo">Kenneth</a>
+    <div class="nav-r">
+      <div class="nav-links">
+        <a href="#proof">Before / After</a>
+        <a href="#streams">Degree Streams</a>
+        <a href="#my-learning" class="btn btn-ghost">My Learning <span class="count" data-count>0</span></a>
       </div>
-    </nav>
-  </header>
+      <button class="icon-btn" id="theme" type="button" aria-label="Toggle light and dark theme"><svg class="ic"><use href="#i-sun"/></svg></button>
+      <button class="icon-btn menu-btn" id="menu-open" type="button" aria-expanded="false" aria-controls="drawer" aria-label="Open menu"><svg class="ic"><use href="#i-menu"/></svg></button>
+    </div>
+  </nav>
+</header>
 
-  <!-- Mobile drawer (outside the header so backdrop-filter can't trap position:fixed) -->
-  <div class="drawer-root" id="drawer-root" inert>
-    <div class="drawer-backdrop" data-action="close-drawer"></div>
-    <aside class="drawer" id="drawer" aria-label="Mobile navigation">
-      <div class="drawer-head">
-        <span>Menu</span>
-        <button type="button" class="icon-btn" id="drawer-close" data-action="close-drawer">
-          <span data-icon="x" aria-hidden="true"></span>
-          <span class="sr-only">Close menu</span>
-        </button>
-      </div>
-      <ul class="drawer-links">
-        <li><a href="#catalog" data-action="close-drawer">Explore Catalog</a></li>
-        <li><a href="#categories" data-action="close-drawer">Skill Categories</a></li>
-        <li><a href="#my-learning" data-action="close-drawer">My Learning <span class="count-badge"><span data-count>0</span><span class="sr-only"> in queue</span></span></a></li>
-        <li><a href="#compare" data-action="close-drawer">Before &amp; After</a></li>
-      </ul>
-      <div class="drawer-foot">
-        <button type="button" class="btn btn-outline btn-block" data-action="open-search">
-          <span data-icon="search" aria-hidden="true"></span>
-          Search tracks
-        </button>
-        <button type="button" class="btn btn-primary btn-block" data-action="open-goal">
-          <span data-icon="plus" aria-hidden="true"></span>
-          Add Custom Goal
-        </button>
-      </div>
-    </aside>
+<div class="drawer-wrap" id="drawer-wrap" aria-hidden="true">
+  <div class="scrim" data-act="menu-close"></div>
+  <div class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Menu" inert>
+    <div class="row between"><span class="logo">Kenneth</span>
+      <button class="icon-btn" id="menu-close" type="button" aria-label="Close menu"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <ul class="drawer-links">
+      <li><a href="#proof" data-act="menu-close">Before / After</a></li>
+      <li><a href="#streams" data-act="menu-close">Degree Streams</a></li>
+      <li><a href="#my-learning" data-act="menu-close">My Learning <span class="count" data-count>0</span></a></li>
+    </ul>
+    <p class="muted small mt-auto">Explore. Learn. Grow. Batches begin in January.</p>
   </div>
+</div>
 
-  <main id="main">
-    <!-- ============ Hero ============ -->
-    <section class="hero-wrap" id="top" aria-labelledby="hero-title">
-      <div class="hero-beam" aria-hidden="true"></div>
-      <div class="hero container">
-        <div class="hero-copy">
-          <p class="eyebrow">Winter 2026 Cohort Directory</p>
-          <h1 id="hero-title" class="headline">
-            Build verifiable <em>craft</em> across <em>focused</em> technical disciplines.
-          </h1>
-          <p class="lede">
-            Every track is taught by a working practitioner and capped at a small cohort. Filter by domain, read the
-            syllabus before you commit, and stack the tracks you pick into a study queue you can actually finish.
-          </p>
+<main id="top">
+  <section class="hero" data-beam aria-labelledby="h1">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow">SkillSphere &middot; Winter 2027 intake</p>
+        <h1 id="h1" class="editorial">Pick your degree stream, open a sector, and <em>ship real work.</em></h1>
+        <p class="lead">Tap your degree to see its core sectors, then tap a sector to open tracks built for Indian college students. Every track runs four weeks with a working mentor, and each week ends with something you built.</p>
+        <div class="row gap wrap-r">
+          <a class="btn btn-primary" href="#streams">Pick your degree</a>
+          <a class="btn btn-ghost" href="#my-learning">Go to My Learning</a>
+        </div>
+        <dl class="facts"><div><dt>Batch size</dt><dd>20 to 30</dd></div><div><dt>Live sessions</dt><dd>Sat, 7 PM IST</dd></div><div><dt>Format</dt><dd>4 weeks</dd></div></dl>
+      </div>
+      <aside class="card planner" aria-labelledby="pl-h">
+        <div class="row between top gap">
+          <div><h2 id="pl-h" class="serif h-sm">Semester study bandwidth</h2>
+          <p class="muted small">Set a realistic study budget. Enrollments count against it.</p></div>
+          <span class="pill" id="pl-state"></span>
+        </div>
+        <div class="field">
+          <label for="pl-in" class="lbl">Study budget (hrs/wk)</label>
+          <div class="row gap stretch">
+            <button type="button" class="icon-btn sq" data-act="step" data-d="-0.5" aria-label="Decrease by half an hour"><svg class="ic"><use href="#i-minus"/></svg></button>
+            <input id="pl-in" class="input center big" type="text" inputmode="decimal" autocomplete="off" aria-describedby="pl-err">
+            <button type="button" class="icon-btn sq" data-act="step" data-d="0.5" aria-label="Increase by half an hour"><svg class="ic"><use href="#i-plus"/></svg></button>
+          </div>
+          <p id="pl-err" class="msg"></p>
+        </div>
+        <div>
+          <div class="row between small"><span class="muted">Committed</span><span id="pl-nums" class="num"></span></div>
+          <div class="meter" role="meter" id="pl-meter" aria-label="Weekly capacity used" aria-valuemin="0"><i id="pl-fill"></i></div>
+          <p class="muted small mt" id="pl-note" aria-live="polite"></p>
+        </div>
+        <ul class="plist" id="pl-list" aria-label="Enrolled load"></ul>
+      </aside>
+    </div>
+  </section>
 
-          <form class="search-block" id
+  <section id="proof" class="wrap sec" aria-labelledby="proof-h">
+    <h2 id="proof-h" class="serif h-lg">Before vs <em>after</em></h2>
+    <p class="muted small maxw">The same student, the same degree, one four-week track apart. Drag the handle, use the arrow keys, or flip the switch.</p>
+    <div class="row between gap wrap-r mt">
+      <div class="seg" role="group" aria-label="Switch view">
+        <button type="button" data-act="ba" data-v="before" aria-pressed="false">Before</button>
+        <button type="button" data-act="ba" data-v="after" aria-pressed="false">After</button>
+      </div>
+      <span class="muted small">Ananya S., B.Com &middot; Jaipur</span>
+    </div>
+    <div class="ba" id="ba" style="--p:50%">
+      <article class="pane before" aria-label="Before the track">
+        <span class="tag">Before</span>
+        <h3 class="serif">Resume, week 0</h3>
+        <ul>
+          <li><b>Projects</b> College assignment: Library Management (C)</li>
+          <li><b>Tools</b> MS Office, Tally basics</li>
+          <li><b>Evidence</b> 2 repositories, no deployed work</li>
+          <li><b>Feedback</b> Rejected at the aptitude round, no reason given</li>
+        </ul>
+        <p class="stat"><span class="serif">0</span> interview calls</p>
+      </article>
+      <article class="pane after" aria-label="After the track">
+        <span class="tag hot">After</span>
+        <h3 class="serif">Portfolio, week 4</h3>
+        <ul>
+          <li><b>Projects</b> Three-statement model for a listed FMCG company</li>
+          <li><b>Tools</b> Excel modelling, SQL reports, mentor-reviewed</li>
+          <li><b>Evidence</b> Live dashboard link, 4 reviewed submissions</li>
+          <li><b>Feedback</b> Mentor note: "Assumptions clearly sourced"</li>
+        </ul>
+        <p class="stat"><span class="serif">3</span> interview calls</p>
+      </article>
+      <div class="handle" aria-hidden="true"><span><svg class="ic"><use href="#i-lr"/></svg></span></div>
+      <input id="ba-range" class="ba-range" type="range" min="0" max="100" value="50" aria-label="Reveal before and after comparison">
+    </div>
+  </section>
+
+  <section id="streams" class="wrap sec" data-beam aria-labelledby="streams-h">
+    <h2 id="streams-h" class="serif h-lg">Degree <em>streams</em></h2>
+    <p class="muted small maxw">Choose your degree, then a sector, to see the tracks built for it. Seat counts update as you enroll.</p>
+    <div id="ex"></div>
+  </section>
+
+  <section id="my-learning" class="wrap sec" aria-labelledby="ml-h">
+    <div class="row between wrap-r gap ab">
+      <div><h2 id="ml-h" class="serif h-lg">My <em>learning</em></h2>
+      <p class="muted small">Enrollment records, verification status and module progress. Saved in this browser.</p></div>
+      <span class="muted small num" id="ml-count"></span>
+    </div>
+    <div class="toolbar">
+      <div class="seg wide" role="group" aria-label="Filter records by status" id="rec-tabs"></div>
+      <div class="search"><label for="rec-q" class="sr">Search records</label><svg class="ic"><use href="#i-search"/></svg>
+        <input id="rec-q" class="input" type="search" placeholder="Name, reference ID or track" autocomplete="off"></div>
+    </div>
+    <ul class="grid2" id="records"></ul>
+  </section>
+</main>
+
+<footer class="foot"><div class="wrap foot-in">
+  <span><span class="serif logo-sm">Kenneth</span> &middot; Explore. Learn. Grow.</span>
+  <span class="row gap wrap-r"><span class="muted small">Data is stored locally in your browser.</span>
+  <button type="button" class="btn btn-ghost sm" data-act="reset-ask">Reset Demo Data</button></span>
+</div></footer>
+
+<dialog id="syl" aria-labelledby="syl-t"><div id="syl-body"></div></dialog>
+
+<dialog id="enr" aria-labelledby="enr-t">
+  <form id="enr-form" novalidate class="dlg">
+    <div class="row between top gap"><div><p class="eyebrow" id="enr-sub"></p><h2 id="enr-t" class="serif h-md">Enroll</h2></div>
+      <button type="button" class="icon-btn" data-act="close-dlg" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="field"><label class="lbl" for="f-name">Full name</label><input class="input" id="f-name" name="name" autocomplete="name" aria-describedby="e-name"><p class="msg" id="e-name"></p></div>
+    <div class="field"><label class="lbl" for="f-email">College email</label><input class="input" id="f-email" name="email" type="email" autocomplete="email" placeholder="you@college.edu.in" aria-describedby="e-email"><p class="msg" id="e-email"></p></div>
+    <div class="two">
+      <div class="field" data-full><label class="lbl" for="f-sid">Student ID</label><input class="input" id="f-sid" name="sid" autocomplete="off" placeholder="e.g. 21BCOM0457" aria-describedby="e-sid"><p class="msg" id="e-sid"></p></div>
+      <div class="field" data-full><label class="lbl" for="f-phone">Mobile number</label><input class="input" id="f-phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="98765 43210" aria-describedby="e-phone"><p class="msg" id="e-phone"></p></div>
+    </div>
+    <div class="field"><label class="check"><input type="checkbox" id="f-ok"> <span>I confirm I am currently enrolled at a college and agree to share these details for verification.</span></label><p class="msg" id="e-ok"></p></div>
+    <div class="row end gap"><button type="button" class="btn btn-ghost" data-act="close-dlg">Cancel</button><button type="submit" class="btn btn-primary" id="enr-go">Submit</button></div>
+  </form>
+</dialog>
+
+<dialog id="rst" aria-labelledby="rst-t"><div class="dlg">
+  <h2 id="rst-t" class="serif h-md">Reset demo data?</h2>
+  <p class="muted small">This clears your changes and restores the 4 sample enrollment records and the default study budget.</p>
+  <div class="row end gap"><button type="button" class="btn btn-ghost" data-act="close-dlg">Cancel</button><button type="button" class="btn btn-primary" data-act="reset-do">Reset</button></div>
+</div></dialog>
+</body>
+</html>
