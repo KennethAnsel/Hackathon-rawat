@@ -1,50 +1,68 @@
-# SkillSphere
+# Kenneth — SkillSphere
 
-**Explore. Learn. Grow.** — A static web application for the **Winter 2026 Cohort Directory**, allowing learners to browse focused technical tracks, inspect syllabi, enroll with live seat tracking, and organize a personal study queue.
+Practical, mentor-led skill cohorts for Indian college students. Pick a degree stream, open a sector, enroll in a four-week track, and follow your verification status and module progress, all in the browser.
+
+Built with plain **HTML, CSS and JavaScript**. No frameworks, no build step, no Tailwind.
 
 ## Features
 
-- **Course Catalog & Live Filtering**: Browse cohort tracks across *Systems & Code*, *Product Design*, *Data & Logic*, and *Technical Writing*. Filter by category or search in real time by track title, instructor, course ID, or category (press `/` to jump to search).
-- **Syllabus Preview & Seat Ledger**: Open detailed module-by-module syllabi in a modal dialog and view capacity, duration, and enrollment status (`Open`, `Filling Fast`, `Full`, `Verifying`, `Enrolled`) in the cohort ledger.
-- **Enrollment & Hold References**: Enroll or unenroll in tracks with simulated seat verification, hold reference codes (`HLD-XXXXXX`), and one-click clipboard copy.
-- **My Learning Queue & Custom Goals**: Check off individual track modules, add custom learning goals with form validation (title, category, and target hours in 0.5-hour increments), track total committed hours, and reset demo data anytime.
-- **Before & After Comparison Slider**: Drag or use keyboard arrow keys to compare an unstructured approach against your live queued study plan.
-- **Persistent Client-Side State**: Enrollments, module progress, and custom goals persist in `localStorage` (`skillsphere:v1`), pre-seeded with starter records on first load.
-- **Accessibility & Motion Support**: Includes a skip link, mobile navigation drawer with focus trapping, keyboard shortcuts, toast notifications, and `prefers-reduced-motion` support.
+- **Degree explorer:** 6 degrees (BCA, B.Tech, MCA, BBA, B.Com, BA), 18 sectors and 36 tracks, with search and availability filters.
+- **Syllabus modal:** mentor profile, week-by-week curriculum and prerequisites.
+- **Enrollment workflow:** a validated form (name, email, student ID, Indian mobile number, consent) followed by a simulated verification: Received, ID check, Seat locked, Confirmed.
+- **Waitlist:** full tracks open a short waitlist form instead.
+- **My Learning:** enrollment records with reference IDs, timestamps, status tabs, search, copy-to-clipboard and a module checklist with progress.
+- **Study bandwidth planner:** set weekly hours and see how your enrollments count against them.
+- **Before vs After slider:** drag, use the arrow keys, or use the Before/After switch.
+- **Polish:** cursor-following light beam, scroll-progress bar, toast notifications, light/dark theme, mobile drawer menu and accessible focus states.
 
-## Tech Stack
+## Getting started
 
-- **HTML5** (`index.html`)
-- **CSS3** (`style.css`) — custom properties, glassmorphic dark UI, responsive layout, and Google Fonts (`Plus Jakarta Sans` & `Instrument Serif`)
-- **Vanilla JavaScript** (`script.js`) — zero external runtime dependencies
+No install needed.
 
-## Project Structure
+1. Download or clone the repository.
+2. Open `index.html` in a browser, or right-click it in VS Code and choose **Open with Live Server** (or click **Go Live**).
 
-```text
-.
-├── index.html      # Page markup, navigation, catalog, dialogs, and toast container
-├── style.css       # Design tokens, layout, components, and reduced-motion styles
-├── script.js       # Course data, localStorage state, rendering, and UI interactions
-├── LICENSE         # MIT License
-├── README.md       # Project documentation
-└── .gitignore      # Git ignore rules
+An internet connection is needed for the Google Fonts (Instrument Serif and Plus Jakarta Sans). Without one the page falls back to system fonts.
+
+## Project structure
+
+```
+Hackathon-rawat/
+├── index.html   # Page structure, dialogs and SVG icon sprite
+├── style.css    # Design tokens (CSS variables), layout, themes, animations
+├── script.js    # Catalogue data, state, validation, rendering, interactions
+├── .gitignore
+├── LICENSE
+└── README.md
 ```
 
-## Getting Started
+## How the demo data works
 
-No build step or package installation is required.
+- On first load the app seeds **4 sample enrollment records** (verified, verifying, action needed, waitlisted) into `localStorage` under the key `kenneth:v4`.
+- The theme choice is stored under `kenneth:theme`.
+- Use **Reset Demo Data** in the footer to restore the sample records and default study budget.
+- To start completely fresh, clear this site's data in your browser's developer tools.
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/KennethAnsel/Hackathon-rawat.git
-   cd Hackathon-rawat
-   ```
-2. Open `index.html` in your browser, or serve the directory locally with any static file server:
-   ```bash
-   python -m http.server 8080
-   ```
-   Then visit `http://localhost:8080`.
+## Form validation rules
+
+| Field | Rule |
+| --- | --- |
+| Full name | Letters, spaces, `.` `'` `-`; 2 to 60 characters |
+| College email | Standard email format |
+| Student ID | 6 to 16 characters: letters, numbers, `/` or `-` |
+| Mobile number | 10 digits starting with 6 to 9 |
+| Study budget | 1 to 30 hours per week, in half-hour steps |
+
+## Customising
+
+- **Tracks, mentors and seats:** edit the `SEED` array at the top of `script.js`.
+- **Colours and fonts:** change the CSS variables at the top of `style.css` (the `:root` and `[data-theme=light]` blocks).
+- **Verification speed:** change the `2200` (milliseconds) delay in the `schedule` function in `script.js`.
+
+## Browser support
+
+Current versions of Chrome, Edge, Firefox and Safari. Uses the native `<dialog>` element, CSS `clip-path`, `inert` and `backdrop-filter`.
 
 ## License
 
-This project is licensed under the MIT License — see [LICENSE](LICENSE) for details.
+See [LICENSE](LICENSE).
